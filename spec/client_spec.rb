@@ -1062,6 +1062,18 @@ RSpec.describe Tether::Client do
       expect(results).to all(be(nc))
     end
 
+    it "returns the client each time the server sends its own PING before the PONG" do
+      client = connect(fake_server(pongs: 1).uri)
+      results = [2, 3].map do |pings|
+        waiting = Thread.new { client.flush(timeout: 1) }
+        eventually { fake_server.received.scan("PING\r\n").size == pings }
+        fake_server.push("PING\r\nPONG\r\n")
+        waiting.value
+      end
+
+      expect(results).to all(be(client))
+    end
+
     it "raises TimeoutError when the server does not answer in time" do
       client = connect(fake_server(pongs: 1).uri)
 
