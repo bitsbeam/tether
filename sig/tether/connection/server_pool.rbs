@@ -36,6 +36,7 @@ module Tether
 
       private
 
+      def prune: (Array[URI::Generic] advertised, Server from) -> void
       def build: (Client::urls? urls) -> Array[Server]
       def parse: (String url, String default_scheme) -> URI::Generic
       def same?: (URI::Generic left, URI::Generic right) -> bool

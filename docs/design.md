@@ -404,9 +404,9 @@ account name and the per-user `max_payload`.
 `Connection::ServerPool` holds the seed servers and the ones discovered through `connect_urls`.
 Seeds are shuffled once unless `randomize: false`. Discovered servers are added on every `INFO`
 received over an authenticated connection and removed when the cluster stops advertising them;
-seeds are never removed by discovery. A discovered server inherits the scheme and credentials of
-the server that advertised it and, when it is a bare IP, the original hostname for TLS
-verification.
+an empty list changes nothing, and seeds are never removed by discovery. A discovered server
+inherits the scheme and credentials of the server that advertised it and, when it is a bare IP,
+the original hostname for TLS verification.
 
 Reconnect is one loop on one transient thread, started when the socket is lost while `:connected`:
 

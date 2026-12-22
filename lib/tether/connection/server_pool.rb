@@ -136,19 +136,17 @@ module Tether
 
       # Reconciles the pool with the servers the cluster advertises: new ones
       # are added, discovered ones no longer advertised are removed, and seeds
-      # are never removed.
+      # are never removed. An empty list changes nothing.
       #
       # @param urls [Array<String>] `connect_urls` from an INFO received over an authenticated connection
       # @param from [Server] the server that advertised them
       # @return [Array<Server>] the servers that were added
       def discover(urls, from)
+        return [] if urls.empty?
+
         advertised = urls.map { |url| parse(url, from.uri.scheme) }
         @lock.synchronize do
-          @servers.reject! do |server|
-            server.discovered? && !server.equal?(from) && advertised.none? do |uri|
-              same?(uri, server.uri)
-            end
-          end
+          prune(advertised, from)
           fresh = advertised.reject { |uri| @servers.any? { |server| same?(uri, server.uri) } }
           added = fresh.map { |uri| discovered_server(uri, from) }
           @servers.concat(@randomize ? added.shuffle : added)
@@ -157,6 +155,12 @@ module Tether
       end
 
       private
+
+      def prune(advertised, from)
+        @servers.reject! do |server|
+          server.discovered? && !server.equal?(from) && advertised.none? { |uri| same?(uri, server.uri) }
+        end
+      end
 
       def build(urls)
         list = Array(urls).flat_map { |url| url.to_s.split(",") }.map(&:strip).reject(&:empty?)

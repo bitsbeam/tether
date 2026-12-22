@@ -166,13 +166,20 @@ RSpec.describe Tether::Connection::ServerPool do
 
     it "removes a discovered server the cluster stopped advertising" do
       pool.discover(["10.0.0.9:4222"], seed)
-      pool.discover([], seed)
+      pool.discover(["b:4222"], seed)
 
       expect(urls(pool)).to eq(%w[nats://a:4222 nats://b:4222 nats://c:4222])
     end
 
-    it "keeps a seed the cluster does not advertise" do
+    it "keeps discovered servers when the list is empty" do
+      pool.discover(["10.0.0.9:4222"], seed)
       pool.discover([], seed)
+
+      expect(urls(pool)).to include("nats://10.0.0.9:4222")
+    end
+
+    it "keeps a seed the cluster does not advertise" do
+      pool.discover(["b:4222"], seed)
 
       expect(pool.size).to eq(3)
     end
