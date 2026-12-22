@@ -13,7 +13,7 @@ module Tether
       @jobs: Thread::Queue
       @lock: Thread::Mutex
       @threads: Integer
-      @idle: Integer
+      @unfinished: Integer
 
       def initialize: (max_threads: Integer, ?name: String, ?idle_timeout: Numeric) -> void
       def schedule: (_Job job) -> bool
@@ -26,6 +26,7 @@ module Tether
       def work: () -> void
       def take: () -> _Job?
       def requeue: (_Job job) -> void
+      def finished: () -> Integer
     end
   end
 end

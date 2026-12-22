@@ -40,6 +40,19 @@ RSpec.describe Tether::Connection::WorkerPool do
       expect(entered.pop(timeout: 0.05)).to be_nil
     end
 
+    it "starts a worker for the second job of a burst that finds one worker idle" do
+      before = tether_threads
+      entered = Thread::Queue.new
+      patient = described_class.new(max_threads: 2, idle_timeout: 5)
+      patient.schedule(job { false })
+      eventually { (tether_threads - before).any?(&:stop?) }
+      2.times { patient.schedule(job { entered.push(true) && gate.pop && false }) }
+
+      expect(take(entered, 2)).to eq([true, true])
+    ensure
+      patient.close
+    end
+
     it "returns false once the pool is closed" do
       pool.close
 

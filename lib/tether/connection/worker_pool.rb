@@ -23,17 +23,20 @@ module Tether
         @jobs = Thread::Queue.new
         @lock = Mutex.new
         @threads = 0
-        @idle = 0
+        @unfinished = 0
       end
 
-      # Queues a job and starts a worker when none is free. Never blocks, so
-      # the reader thread may call it.
+      # Queues a job and starts a worker when there are more unfinished jobs
+      # than workers. Never blocks, so the reader thread may call it.
       #
       # @param job [#run] called on a worker; returns true to be queued again
       # @return [Boolean] false when the pool is closed
       def schedule(job)
         @jobs.push(job)
-        @lock.synchronize { start_worker if @idle.zero? && @threads < @max_threads }
+        @lock.synchronize do
+          @unfinished += 1
+          start_worker if @unfinished > @threads && @threads < @max_threads
+        end
         true
       rescue ClosedQueueError
         false
@@ -62,16 +65,14 @@ module Tether
       def work
         Thread.current.name = @name
         while (job = take)
-          requeue(job) if job.run
+          job.run ? requeue(job) : finished
         end
       end
 
       def take
         loop do
-          @lock.synchronize { @idle += 1 }
           job = @jobs.pop(timeout: @idle_timeout)
           retired = @lock.synchronize do
-            @idle -= 1
             next false if job || !@jobs.empty?
 
             @threads -= 1
@@ -86,6 +87,11 @@ module Tether
         @jobs.push(job)
       rescue ClosedQueueError
         loop { break unless job.run }
+        finished
+      end
+
+      def finished
+        @lock.synchronize { @unfinished -= 1 }
       end
     end
   end
