@@ -22,6 +22,7 @@ module Tether
           @info = nil
           @error = nil
           @pong = false
+          @chatter = false
         end
 
         # @return [Boolean] whether the server answered the PING
@@ -29,9 +30,23 @@ module Tether
           @pong
         end
 
+        # @return [Boolean] whether the server sent anything besides one INFO
+        def chatter?
+          @chatter
+        end
+
+        # Drops what an INFO read before the server was authenticated must not decide.
+        #
+        # @return [void] nothing
+        def forget_servers
+          @info = @info.except("connect_urls")
+          nil
+        end
+
         # @param json [String] the INFO document
         # @return [void] nothing
         def on_info(json)
+          @chatter = true if @info
           @info = JSON.parse(json)
         rescue JSON::ParserError => e
           @error ||= ProtocolError.new("malformed INFO: #{e.message}")
@@ -39,7 +54,7 @@ module Tether
 
         # @return [void] nothing
         def on_pong
-          @pong = true
+          @pong = @chatter = true
         end
 
         # @param description [String] the text of an `-ERR` line
@@ -57,13 +72,13 @@ module Tether
         end
 
         # @return [void] nothing
-        def on_ping = nil
+        def on_ping = @chatter = true
 
         # @return [void] nothing
-        def on_ok = nil
+        def on_ok = @chatter = true
 
         # @return [void] nothing
-        def on_msg(*) = nil
+        def on_msg(*) = @chatter = true
       end
 
       # What a completed handshake hands to the connection.
@@ -99,7 +114,7 @@ module Tether
         hostname = @options.tls&.fetch(:hostname) || server.tls_hostname || server.uri.host
         secure(transport, hostname, deadline) if tls_first?(transport)
         read_until(transport, parser, probe, deadline) { probe.info }
-        upgrade(server, transport, probe, hostname, deadline)
+        upgrade(server, transport, parser, probe, hostname, deadline)
         transport.write(greeting(server, transport, probe.info), deadline)
         read_until(transport, parser, probe, deadline) { probe.pong? }
       end
@@ -112,15 +127,19 @@ module Tether
         transport.upgrade_to_tls(TLS.context(@options.tls || Options::TLS_DEFAULTS), hostname, deadline)
       end
 
-      def upgrade(server, transport, probe, hostname, deadline)
+      def upgrade(server, transport, parser, probe, hostname, deadline)
         return if transport.tls? || %w[ws wss].include?(server.uri.scheme)
 
         info = ServerInfo.new(probe.info)
         wanted = !@options.tls.nil? || server.uri.scheme == "tls"
         return unless wanted || info.tls_required?
         raise TLSError, "TLS is required but #{server.url} does not offer it" unless info.tls_available?
+        if probe.chatter? || parser.pending_bytes.positive?
+          raise TLSError, "#{server.url} sent data ahead of the TLS handshake"
+        end
 
         secure(transport, hostname, deadline)
+        probe.forget_servers
       end
 
       def greeting(server, transport, info)

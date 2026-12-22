@@ -386,9 +386,11 @@ covering DNS, TCP connect, TLS and the protocol exchange:
 3. Read `INFO`. Anything else is a `ProtocolError`.
 4. Decide on TLS: upgrade if the client asked for it or the server requires it. If the client
    requires TLS and the server offers none, raise `TLSError`. An `INFO` read before the upgrade is
-   unauthenticated, so its `connect_urls` are not added to the pool. A WebSocket transport skips
-   this step entirely: its TLS, if any, was established before the HTTP upgrade, and for it
-   `tls_required` in `INFO` only describes the listener.
+   unauthenticated, so its `connect_urls` are discarded; the `INFO` that follows the first PONG
+   carries them again. Anything the server sent besides that one `INFO` raises `TLSError`, since
+   bytes injected ahead of the handshake would otherwise be read as if TLS had protected them. A
+   WebSocket transport skips this step entirely: its TLS, if any, was established before the HTTP
+   upgrade, and for it `tls_required` in `INFO` only describes the listener.
 5. Build `CONNECT` from the options and the `INFO` (nonce, `headers`, `proto`), always sending
    `verbose: false`, `pedantic: false` and `protocol: 1` explicitly, because the server treats an
    absent `verbose` or `pedantic` as true.

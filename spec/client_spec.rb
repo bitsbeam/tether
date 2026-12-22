@@ -17,6 +17,14 @@ RSpec.describe Tether::Client do
     eventually { client.connected? }
   end
 
+  def plaintext_info(*urls)
+    "INFO #{JSON.generate(headers: true, max_payload: 1_048_576, tls_required: true, connect_urls: urls)}\r\n"
+  end
+
+  def tls_server(greeting)
+    fake_server(greeting: greeting, tls: certificates)
+  end
+
   describe ".connect" do
     it "returns a connected client" do
       expect(nc).to be_connected
@@ -218,6 +226,20 @@ RSpec.describe Tether::Client do
       client = connect(SharedNatsServer.tls_first.tls_uri, tls: { first: true, ca_file: certificates.ca_file })
 
       expect(client.publish(topic, "over tls").flush).to be_connected
+    end
+
+    it "raises TLSError when part of a message arrives ahead of the TLS handshake" do
+      forged = "#{plaintext_info}MSG orders 1 100\r\nforged"
+
+      expect { described_class.connect(tls_server(forged).uri, tls: { ca_file: certificates.ca_file }) }
+        .to raise_error(Tether::TLSError, /ahead of the TLS handshake/)
+    end
+
+    it "raises TLSError when a whole frame arrives ahead of the TLS handshake" do
+      forged = "#{plaintext_info}PONG\r\n"
+
+      expect { described_class.connect(tls_server(forged).uri, tls: { ca_file: certificates.ca_file }) }
+        .to raise_error(Tether::TLSError, /ahead of the TLS handshake/)
     end
   end
 
@@ -1605,6 +1627,24 @@ RSpec.describe Tether::Client do
       client = build("nats://a:1,nats://b:2,nats://c:3", randomize: false)
 
       expect(client.servers.map(&:url)).to eq(%w[nats://a:1 nats://b:2 nats://c:3])
+    end
+
+    it "leaves out servers advertised ahead of the TLS handshake" do
+      client = connect(tls_server(plaintext_info("10.0.0.9:4222")).uri, tls: { ca_file: certificates.ca_file })
+      client.flush
+
+      expect(client.servers.map(&:url)).to eq([fake_server.uri])
+    end
+
+    it "keeps the servers advertised over TLS across a reconnect" do
+      client = connect(tls_server(plaintext_info).uri, tls: { ca_file: certificates.ca_file },
+                                                       randomize: false, reconnect: ClientHelper::FAST_RECONNECT)
+      fake_server.push(plaintext_info("127.0.0.1:1"))
+      client.flush
+      fake_server.drop
+
+      expect(eventually { client.connected? && client.stats.reconnects == 1 }).to be(true)
+      expect(client.servers.map(&:url)).to contain_exactly(fake_server.uri, "nats://127.0.0.1:1")
     end
   end
 
