@@ -454,9 +454,7 @@ module Tether
 
       def announce_close(previous, error, unsent)
         @events.error(error) if error
-        if unsent.positive?
-          @events.error(ConnectionClosedError.new("closed before #{unsent} published messages were sent"))
-        end
+        @events.error(ConnectionClosedError.new("published messages lost by closing: #{unsent}")) if unsent.positive?
         @events.notify(:close, error)
         @events.emit(:disconnect, error) if %i[connected draining].include?(previous)
         @events.emit(:close)

@@ -1319,7 +1319,7 @@ RSpec.describe Tether::Client do
       100.times { client.publish("small", "x") }
       client.close
 
-      expect(errors.pop(timeout: 2)).to match([:error, have_attributes(message: /101 published messages/)])
+      expect(errors.pop(timeout: 2)).to match([:error, have_attributes(message: /lost by closing: 101\z/)])
     end
 
     it "reports the messages published during an outage" do
@@ -1329,7 +1329,7 @@ RSpec.describe Tether::Client do
       3.times { client.publish(topic, "x") }
       client.close
 
-      expect(errors.pop(timeout: 2)).to match([:error, have_attributes(message: /3 published messages/)])
+      expect(errors.pop(timeout: 2)).to match([:error, have_attributes(message: /lost by closing: 3\z/)])
     end
 
     it "closes the subscriptions" do
