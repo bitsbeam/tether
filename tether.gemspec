@@ -13,7 +13,7 @@ Gem::Specification.new do |spec|
                      "dispatch so one connection is safe to use from many threads at once."
   spec.homepage = "https://github.com/bitsbeam/tether"
   spec.license = "MIT"
-  spec.required_ruby_version = ">= 3.2.0"
+  spec.required_ruby_version = ">= 4.0.0"
   spec.metadata["homepage_uri"] = spec.homepage
   spec.metadata["source_code_uri"] = spec.homepage
   spec.metadata["changelog_uri"] = "#{spec.homepage}/blob/main/CHANGELOG.md"
@@ -33,6 +33,6 @@ Gem::Specification.new do |spec|
   spec.executables = spec.files.grep(%r{\Aexe/}) { |f| File.basename(f) }
   spec.require_paths = ["lib"]
 
-  # tether takes no runtime dependencies: Ruby 3.2 covers every blocking
+  # tether takes no runtime dependencies: Ruby 4.0 covers every blocking
   # primitive it needs, and a transport level gem should not impose more.
 end

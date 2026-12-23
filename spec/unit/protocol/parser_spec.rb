@@ -107,7 +107,7 @@ RSpec.describe Tether::Protocol::Parser do
 
       fresh = RecordingDispatcher.new
       slow = described_class.new(fresh)
-      stream.each_byte { slow.feed(_1.chr) }
+      stream.each_byte { slow.feed(it.chr) }
 
       expect(fresh.events).to eq(whole)
       expect(slow.pending_bytes).to eq(0)
