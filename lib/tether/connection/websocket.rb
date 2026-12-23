@@ -385,7 +385,7 @@ module Tether
 
         first = @inbound.getbyte(offset)
         size = @inbound.getbyte(offset + 1)
-        violation("a server frame is masked") if size & MASKED != 0
+        violation("a server frame is masked") if size.anybits?(MASKED)
         case size
         when 126 then [first, @inbound.unpack1("n", offset: offset + 2), offset + 4] if available >= 4
         when 127 then [first, @inbound.unpack1("Q>", offset: offset + 2), offset + 10] if available >= 10
@@ -400,7 +400,7 @@ module Tether
       end
 
       def accept(first, payload)
-        violation("reserved bits are set") if first & RESERVED != 0
+        violation("reserved bits are set") if first.anybits?(RESERVED)
         opcode = first & 0x0f
         return control(first, opcode, payload) if opcode >= CLOSE
 
@@ -417,7 +417,7 @@ module Tether
       end
 
       def start_message(first, opcode)
-        compressed = first & RSV1 != 0
+        compressed = first.anybits?(RSV1)
         if opcode == CONTINUATION
           violation("a continuation frame has no message to continue") unless @in_message
           violation("a continuation frame is marked compressed") if compressed

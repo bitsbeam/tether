@@ -12,12 +12,12 @@ module ClusterHelper
       .jetstream(timeout: 10).create_stream(name: name, subjects: ["#{name}.>"], replicas: 3)
   end
 
-  # Nothing answers an info request while an election is on, hence the short timeout.
+  # While an election is on an info request is refused or not answered at all, hence the short timeout.
   def leader_of(resource, other_than: nil)
     eventually(timeout: 15) do
       leader = resource.info(timeout: 1).cluster&.fetch("leader", nil)
       leader unless leader == other_than
-    rescue Tether::TimeoutError
+    rescue Tether::Error
       nil
     end
   end

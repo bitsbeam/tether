@@ -3,7 +3,7 @@
 Tether is a NATS client for Ruby: core publish/subscribe and request/reply, JetStream, Key/Value, Object Store and
 Services. It is pure Ruby with no runtime dependencies (NKEY signing and WebSocket framing included), and one connection
 is safe to share between any number of threads. It reconnects on its own, resubscribes, and buffers what you publish
-during an outage. Every call that can block takes a timeout and returns or raises by it, so nothing hangs. Ruby 3.2 or
+during an outage. Every call that can block takes a timeout and returns or raises by it, so nothing hangs. Ruby 4.0 or
 newer.
 
 ## Installation
@@ -49,7 +49,7 @@ that names it, not a silently ignored typo. The options you are most likely to n
 | Option | Default | Meaning |
 |---|---|---|
 | `name:` | `nil` | connection name shown in server monitoring |
-| `connect_timeout:` | `2` | seconds for DNS, TCP, TLS and the handshake of one attempt; slow DNS is only cut short on Ruby 3.4 or newer |
+| `connect_timeout:` | `2` | seconds for DNS, TCP, TLS and the handshake of one attempt |
 | `reconnect:` | `true` | `false`, or a hash of reconnect settings, see below |
 | `retry_on_failed_connect:` | `false` | return a `:reconnecting` client when no server is reachable yet |
 | `ping_interval:`, `max_pings_out:` | `120`, `2` | keepalive: seconds between PINGs, and how many may go unanswered |

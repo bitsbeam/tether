@@ -34,7 +34,7 @@ Style/Documentation:
   Enabled: true
 
 AllCops:
-  TargetRubyVersion: 3.2
+  TargetRubyVersion: 4.0
   SuggestExtensions: false
   NewCops: enable
 

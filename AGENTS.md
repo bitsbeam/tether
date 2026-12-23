@@ -80,7 +80,7 @@ already running. Specs that need a particular server configuration start their o
 
 ## Code style
 
-- Ruby >= 3.2, `# frozen_string_literal: true`, double quotes, RuboCop config in `.rubocop.yml`.
+- Ruby >= 4.0, `# frozen_string_literal: true`, double quotes, RuboCop config in `.rubocop.yml`.
 - Prefer self-documenting code over comments. Document public methods with YARD (`@param`, `@return`, `@raise`).
 - Add or update RBS types in `sig/` for anything you touch.
 - American English everywhere: code, comments, docs, errors, commits.

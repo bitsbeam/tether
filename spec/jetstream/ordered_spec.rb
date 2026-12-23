@@ -167,9 +167,12 @@ RSpec.describe Tether::JetStream::Ordered do
 
     it "ends with the last error once max_reset_attempts recreations have failed" do
       limited = js.create_stream(name: name, subjects: ["#{name}.>"], storage: :memory, max_consumers: 1)
-      loop = consume(limited.ordered_consumer(max_reset_attempts: 1), expires: 2)
+      take_the_slot = lambda do |error|
+        limited.create_consumer(durable: "blocker") if error.is_a?(Tether::JetStream::ConsumerDeletedError)
+      end
+      loop = limited.ordered_consumer(max_reset_attempts: 1).consume(expires: 2, on_error: take_the_slot) { nil }
+      eventually { limited.consumer(loop.consumer.name).info.waiting_count == 1 }
       limited.delete_consumer(loop.consumer.name)
-      limited.create_consumer(durable: "blocker")
 
       expect { loop.wait(timeout: 15) }.to raise_error(Tether::JetStream::APIError, /maximum consumers/i)
     end
@@ -191,11 +194,9 @@ RSpec.describe Tether::JetStream::Ordered do
     end
 
     it "starts at the first message stored at or after start_time" do
-      store(2)
-      later = stream.info.state.last_time + 0.001
-      store(2, from: 3)
+      store(4)
 
-      consume(stream.ordered_consumer(start_time: later))
+      consume(stream.ordered_consumer(start_time: stream.get(3).time))
 
       expect(stream_sequences(take(received, 2))).to eq([3, 4])
     end
