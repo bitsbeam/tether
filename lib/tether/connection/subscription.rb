@@ -62,16 +62,17 @@ module Tether
       # @param msg [Protocol::Msg] the message
       # @return [Boolean] false when the message was dropped
       def deliver(msg)
-        start = false
+        start = last = false
         outcome = @lock.synchronize do
           admitted = admit(msg)
           start = claim_job if @jobs < @concurrency
+          last = @max && @received >= @max && admitted != :closed
           admitted
         end
         job_done unless !start || @pool.schedule(self)
         @client.report_slow_consumer(self) if outcome == :slow
-        finish_intake if outcome == :last
-        outcome != :slow && outcome != :closed
+        finish_intake if last
+        outcome == :queued
       end
 
       # Takes the next message, for a subscription without a block.
@@ -79,10 +80,11 @@ module Tether
       # @param timeout [Numeric, Deadline, nil] how long to wait; nil waits indefinitely
       # @return [Protocol::Msg] the next message
       # @raise [TimeoutError] if nothing arrives in time
+      # @raise [PermissionsViolationError] once each time the server denies the subscription
       # @raise [SubscriptionClosedError] if the subscription has ended and nothing is left
       def next(timeout: nil)
-        msg = @messages.pop(timeout: Deadline.coerce(timeout).remaining)
-        return account(msg) if msg
+        msg = take(Deadline.coerce(timeout).remaining)
+        return msg if msg
 
         raise @error if @error
         raise SubscriptionClosedError, "subscription on #{@subject} is closed" if @messages.closed?
@@ -95,11 +97,12 @@ module Tether
       # @param idle_timeout [Numeric, nil] stop when nothing has arrived for this many seconds
       # @yieldparam msg [Protocol::Msg] each message, on the calling thread
       # @return [self, Enumerator] an enumerator when no block is given
+      # @raise [PermissionsViolationError] if the server denies the subscription
       def each(idle_timeout: nil)
         return enum_for(:each, idle_timeout: idle_timeout) unless block_given?
 
-        while (msg = @messages.pop(timeout: idle_timeout))
-          yield account(msg)
+        while (msg = take(idle_timeout))
+          yield msg
         end
         self
       end
@@ -216,14 +219,18 @@ module Tether
         nil
       end
 
-      # Records an error the server reported for this subscription, raised by
-      # the next call to {#next}.
+      # Hands an error the server reported for this subscription to the callers
+      # waiting in {#next} or {#each}, or to the next one when none is.
       #
       # @api private
       # @param error [Exception] the error
       # @return [void] nothing
       def fail(error)
-        @lock.synchronize { @error = error }
+        return if @pool
+
+        [@messages.num_waiting, 1].max.times { @messages.push(error) }
+        nil
+      rescue ClosedQueueError
         nil
       end
 
@@ -313,15 +320,16 @@ module Tether
 
       def admit(msg)
         return :closed if @state == :closed || @messages.closed?
+
+        @received += 1
         if @pending >= @max_pending || (@pending.positive? && @pending_bytes + msg.size > @max_pending_bytes)
           return overflow
         end
 
         @pending += 1
         @pending_bytes += msg.size
-        @received += 1
         @messages.push(msg)
-        @max && @received >= @max ? :last : :queued
+        :queued
       rescue ClosedQueueError
         :closed
       end
@@ -341,6 +349,13 @@ module Tether
           @max = count
           true
         end
+      end
+
+      def take(seconds)
+        item = @messages.pop(timeout: seconds)
+        return account(item) if item.is_a?(Protocol::Msg)
+
+        raise item if item
       end
 
       def account(msg)

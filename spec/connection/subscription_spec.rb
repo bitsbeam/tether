@@ -74,6 +74,29 @@ RSpec.describe Tether::Connection::Subscription do
       expect { subscription.next(timeout: 0.05) }.to raise_error(Tether::PermissionsViolationError)
     end
 
+    it "releases every caller already waiting when the server denies the subscription" do
+      client = connect(fake_server.uri)
+      subscription = client.subscribe("secret")
+      waiting = Array.new(2) { Thread.new { error_from { subscription.next(timeout: 5) } } }
+      eventually { waiting.all? { |thread| thread.status == "sleep" } }
+      fake_server.push("-ERR 'Permissions Violation for Subscription to \"secret\"'\r\n")
+
+      expect(waiting.map { |thread| thread.join(2)&.value }).to all(be_a(Tether::PermissionsViolationError))
+    end
+
+    it "waits for messages again after it raised the denial once" do
+      client = connect(fake_server.uri)
+      subscription = client.subscribe("secret")
+      fake_server.push("-ERR 'Permissions Violation for Subscription to \"secret\"'\r\n")
+      client.flush
+      denial = error_from { subscription.next(timeout: 2) }
+      fake_server.push("MSG secret #{subscription.sid} 2\r\nhi\r\n")
+
+      expect(denial).to be_a(Tether::PermissionsViolationError)
+      expect(subscription.next(timeout: 2).data).to eq("hi")
+      expect(error_from { subscription.next(timeout: 0.01) }).to be_a(Tether::TimeoutError)
+    end
+
     it "serves several threads taking from one subscription without losing or repeating a message" do
       subscription = nc.subscribe(topic)
       publish(100)
@@ -93,6 +116,14 @@ RSpec.describe Tether::Connection::Subscription do
 
         expect(yielded).to eq(%w[0 1 2])
         expect(result).to be(subscription)
+      end
+
+      it "raises when the server denies the subscription" do
+        client = connect(fake_server.uri)
+        subscription = client.subscribe("secret")
+        fake_server.push("-ERR 'Permissions Violation for Subscription to \"secret\"'\r\n")
+
+        expect { subscription.each(idle_timeout: 2) { nil } }.to raise_error(Tether::PermissionsViolationError)
       end
 
       it "returns when the subscription ends" do
@@ -504,6 +535,16 @@ RSpec.describe Tether::Connection::Subscription do
       nc.close
 
       expect(subscription).to be_closed
+    end
+
+    it "returns true once max messages have arrived, dropped ones included" do
+      client = connect(fake_server.uri)
+      subscription = client.subscribe(topic, max: 3, max_pending: 1)
+      fake_server.push("MSG #{topic} #{subscription.sid} 0\r\n\r\n" * 3)
+      client.flush
+
+      expect(subscription).to be_closed
+      expect(subscription.dropped).to eq(2)
     end
 
     it "returns true once max messages have been received" do

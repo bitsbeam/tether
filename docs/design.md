@@ -530,12 +530,13 @@ A registry entry is anything that responds to `deliver(msg)` and never blocks. T
 **`Connection::Subscription`** is what `subscribe` returns. It has a bounded queue and, when given
 a block, a worker thread that calls the block. Limits are `max_pending:` messages (65,536) and
 `max_pending_bytes:` (64 MiB), readable and writable on the subscription later
-(`sub.max_pending = 1_000`); lowering a limit keeps what already waits. When either is exceeded the message is dropped, `dropped` is
-incremented, and a `SlowConsumerError` event is emitted once per episode, not once per message.
-An episode ends only when the queue has drained below half of its limit, so a subscription that
-stays near full does not flap. A subscription whose `SUB` the server refused with a permissions
-violation gets that error as an event and from its next `next` call, and stays registered so a
-later reconnect with new permissions can succeed.
+(`sub.max_pending = 1_000`); lowering a limit keeps what already waits. When either is exceeded the
+message is dropped, `dropped` is incremented, and a `SlowConsumerError` event is emitted once per
+episode, not once per message. An episode ends only when the queue has drained below half of its
+limit, so a subscription that stays near full does not flap. Dropped messages count toward `max:`,
+since the server counted them and will send no more. A subscription whose `SUB` the server refused with a permissions
+violation gets that error as an event, raises it from `next` or `each`, at once if a caller is
+already waiting, and stays registered so a later reconnect with new permissions can succeed.
 
 **A resolver** is a registry entry with no queue and no worker, used by library components that must
 not be starved by user handlers: the request mux, `request_many`, the async publish ack collector,

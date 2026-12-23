@@ -2,7 +2,7 @@ module Tether
   module Connection
     class Subscription
       type state = :active | :draining | :closed
-      type outcome = :queued | :last | :slow | :dropped | :closed
+      type outcome = :queued | :slow | :dropped | :closed
 
       BATCH: Integer
 
@@ -65,6 +65,7 @@ module Tether
       def admit: (Protocol::Msg msg) -> outcome
       def overflow: () -> (:slow | :dropped)
       def limit: (Integer count) -> bool
+      def take: (Numeric? seconds) -> Protocol::Msg?
       def account: (Protocol::Msg msg) -> Protocol::Msg
       def finish_intake: () -> void
       def own_pool: () -> WorkerPool
