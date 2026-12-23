@@ -544,7 +544,10 @@ not be starved by user handlers: the request mux, `request_many`, the async publ
 the single-shot `fetch`, and the pull engine's consume loop. Its `deliver` runs on the reader thread
 and only does a hash lookup and a queue push or counter update.
 `Client#resolver(subject) { |msg| ... }` creates one; it is internal API, documented as such, and
-the block must obey the reader-thread rule. A resolver must not publish: a publish that finds the write buffer full
+the block must obey the reader-thread rule. When the server denies its subscription,
+`on_denied:` tells the component, which fails whatever is waiting at once; requests and
+asynchronous publishes are then refused unsent until a reconnect subscribes again. A resolver must
+not publish: a publish that finds the write buffer full
 writes to the socket (5.4).
 
 This split is what keeps reply latency independent of user code. A request's reply goes reader

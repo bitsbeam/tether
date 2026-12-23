@@ -73,7 +73,7 @@ module Tether
       def each(request, timeout, &block)
         replies = Thread::Queue.new
         inbox = @client.new_inbox
-        resolver = @client.resolver(inbox) { |msg| replies.push(msg) }
+        resolver = @client.resolver(inbox, on_denied: replies.method(:push)) { |msg| replies.push(msg) }
         while request
           @client.publish(@subject, JSON.generate(request), reply_to: inbox, flush: true)
           request = following(request, page(replies, @api.deadline(timeout), &block))
@@ -94,6 +94,7 @@ module Tether
         loop do
           msg = replies.pop(timeout: deadline.remaining)
           raise TimeoutError, "a direct get from #{@stream} did not finish within the deadline" unless msg
+          raise msg if msg.is_a?(Exception)
           return ending(msg) if msg.status
 
           message = StoredMessage.from_direct(msg)

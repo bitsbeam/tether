@@ -808,6 +808,15 @@ RSpec.describe Tether::JetStream do
     let(:stream) { ingest_stream(js) }
     let(:silent) { ingest_stream(js, no_ack: true) }
 
+    it "fails the future at once when the server denies the inbox, and refuses later publishes" do
+      context = denied_inbox_client.jetstream
+      future = context.publish_async("allowed.a", "one")
+
+      expect { future.value(timeout: 5) }.to raise_error(Tether::PermissionsViolationError)
+      expect { context.publish_async("allowed.a", "two") }.to raise_error(Tether::PermissionsViolationError)
+      expect(context.pending_publishes).to eq(0)
+    end
+
     it "returns a future that resolves to the acknowledgment" do
       future = js.publish_async("#{stream}.a", "one")
 

@@ -52,7 +52,7 @@ class FakePullClient
     @on_pull = block
   end
 
-  def resolver(subject, &block)
+  def resolver(subject, on_denied: nil, &block) # rubocop:disable Lint/UnusedMethodArgument
     Entry.new(subject, block, false).tap { |entry| @resolvers << entry }
   end
 

@@ -41,6 +41,7 @@ module Tether
       # @param stall [Numeric, Deadline] how long to wait for room when the window is full
       # @return [PublishFuture] the pending acknowledgment
       # @raise [TooManyStalledMessagesError] if the window stayed full
+      # @raise [PermissionsViolationError] if the server denied the subscription acknowledgments arrive on
       def publish(subject, payload, headers: nil, stall: DEFAULT_STALL)
         start
         future, token = register(subject, payload, headers, Deadline.coerce(stall))
@@ -116,6 +117,7 @@ module Tether
         @resolver = nil
         @listener = nil
         @expiry = nil
+        @denial = nil
         @reports = Thread::Queue.new
         @worker = nil
       end
@@ -143,7 +145,7 @@ module Tether
 
           @prefix = @client.new_inbox
           @offset = @prefix.bytesize + 1
-          @resolver = @client.resolver("#{@prefix}.*") { |msg| resolve(msg) }
+          @resolver = @client.resolver("#{@prefix}.*", on_denied: method(:denied)) { |msg| resolve(msg) }
           @listener = @client.listen { |event, _| interrupted(event) }
         end
       end
@@ -151,6 +153,8 @@ module Tether
       def register(subject, payload, headers, deadline)
         @lock.synchronize do
           make_room(subject, deadline)
+          raise @denial if @denial
+
           expires_at = @ack_timeout && (Deadline.now + @ack_timeout)
           future = PublishFuture.new(subject, generation: @generation, payload: payload, headers: headers,
                                               timeout: @wait_timeout, expires_at: expires_at)
@@ -199,9 +203,16 @@ module Tether
         end
       end
 
+      def denied(error)
+        @lock.synchronize { @denial = error }
+        fail_all(error)
+      end
+
       def interrupted(event)
         case event
-        when :disconnect then fail_all(DisconnectedError.new("connection lost before the publish was acknowledged"))
+        when :disconnect
+          @lock.synchronize { @denial = nil }
+          fail_all(DisconnectedError.new("connection lost before the publish was acknowledged"))
         when :close
           fail_all(ConnectionClosedError.new("connection closed before the publish was acknowledged"))
           @lock.synchronize { @reports }.close

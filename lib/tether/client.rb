@@ -144,7 +144,7 @@ module Tether
       @connection.check_fork
       replies = Thread::Queue.new
       reply_to = new_inbox
-      resolver = resolver(reply_to) { |msg| replies.push(msg) }
+      resolver = resolver(reply_to, on_denied: replies.method(:push)) { |msg| replies.push(msg) }
       publish(subject, payload, reply_to: reply_to, headers: headers, flush: true)
       collect(replies, subject, Deadline.coerce(timeout), max: max, stall: stall, sentinel: sentinel, &block)
     ensure
@@ -343,11 +343,13 @@ module Tether
     #
     # @api private
     # @param subject [String] the subject or pattern
+    # @param on_denied [#call, nil] receives the error when the server denies the subscription; must not block
     # @yieldparam msg [Protocol::Msg] each message, on the reader thread
     # @return [Connection::Resolver] the entry
-    def resolver(subject, &block)
+    def resolver(subject, on_denied: nil, &block)
       ensure_accepting
-      register(Connection::Resolver.new(client: self, sid: @connection.registry.next_sid, subject: subject, &block))
+      register(Connection::Resolver.new(client: self, sid: @connection.registry.next_sid, subject: subject,
+                                        on_denied: on_denied, &block))
     end
 
     # Registers a listener called synchronously on connection transitions.
@@ -486,7 +488,7 @@ module Tether
 
     def collect(replies, subject, deadline, max:, stall:, sentinel:)
       collected = []
-      while (msg = replies.pop(timeout: (collected.empty? ? deadline : deadline.with_at_most(stall)).remaining))
+      while (msg = take_reply(replies, collected.empty? ? deadline : deadline.with_at_most(stall)))
         break no_responders(subject, collected) if msg.no_responders?
         break if sentinel&.call(msg)
 
@@ -495,6 +497,13 @@ module Tether
         break if max && collected.size >= max
       end
       block_given? ? collected.size : collected
+    end
+
+    def take_reply(replies, deadline)
+      reply = replies.pop(timeout: deadline.remaining)
+      raise reply if reply.is_a?(Exception)
+
+      reply
     end
 
     def no_responders(subject, collected)

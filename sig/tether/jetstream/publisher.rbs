@@ -18,6 +18,7 @@ module Tether
       @counter: Integer
       @prefix: String?
       @offset: Integer
+      @denial: Exception?
       @resolver: Connection::Resolver?
       @listener: Connection::Events::Registration?
       @expiry: Connection::Timer::Entry?
@@ -43,6 +44,7 @@ module Tether
       def release: () -> void
       def resolve: (Protocol::Msg msg) -> void
       def expire: () -> void
+      def denied: (Exception error) -> void
       def interrupted: (Symbol event) -> void
       def fail_all: (Exception error) -> void
       def settle: (Protocol::Msg | Exception outcome) { () -> Array[PublishFuture] } -> void

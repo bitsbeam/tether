@@ -4,6 +4,7 @@ RSpec.describe Tether::Client do
   include ClientHelper
 
   let(:nc) { connect }
+  let(:denied) { denied_inbox_client }
   let(:large) { 7 * 1024 * 1024 }
   let(:other) { connect }
   let(:certificates) { TlsCertificates.instance }
@@ -847,6 +848,34 @@ RSpec.describe Tether::Client do
   end
 
   describe "#request" do
+    it "raises PermissionsViolationError at once when the server denies the inbox" do
+      started = Tether::Deadline.now
+
+      expect { denied.request("allowed.a", timeout: 5) }.to raise_error(Tether::PermissionsViolationError)
+      expect(Tether::Deadline.now - started).to be < 2
+    end
+
+    it "publishes nothing once the inbox is known to be denied" do
+      error_from { denied.request("allowed.a", timeout: 5) }
+
+      expect { denied.request("allowed.a", timeout: 5) }.to raise_error(Tether::PermissionsViolationError)
+      expect(denied.stats.messages_out).to eq(1)
+    end
+
+    it "tries a denied inbox again after a reconnect" do
+      client = connect(fake_server.uri, reconnect: ClientHelper::FAST_RECONNECT)
+      waiting = Thread.new { error_from { client.request("a", timeout: 5) } }
+      eventually { fake_server.received.include?("PUB a ") }
+      inbox = fake_server.received[/SUB (\S+) /, 1]
+      fake_server.push(%(-ERR 'Permissions Violation for Subscription to "#{inbox}"'\r\n))
+      first = waiting.value
+      client.force_reconnect
+      eventually { client.connected? && client.stats.reconnects == 1 }
+
+      expect(first).to be_a(Tether::PermissionsViolationError)
+      expect(error_from { client.request("a", timeout: 0.05) }).to be_a(Tether::TimeoutError)
+    end
+
     it "raises TimeoutError by its deadline when the server has stopped reading" do
       client = connect(fake_server(info: { max_payload: large }).uri, write_timeout: 5)
       fake_server.pause
@@ -989,6 +1018,10 @@ RSpec.describe Tether::Client do
   end
 
   describe "#request_many" do
+    it "raises PermissionsViolationError at once when the server denies the inbox" do
+      expect { denied.request_many("allowed.a", timeout: 5) }.to raise_error(Tether::PermissionsViolationError)
+    end
+
     def respond_with(client, subject, *replies)
       client.subscribe(subject) { |msg| replies.each { |reply| msg.respond(reply) } }
       client.flush

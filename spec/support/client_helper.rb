@@ -54,6 +54,11 @@ module ClientHelper
     end
   end
 
+  # A client whose server refuses the subscription every reply would arrive on.
+  def denied_inbox_client
+    connect(SharedNatsServer.users.uri, user: "limited", password: "wonderland", inbox_prefix: "denied")
+  end
+
   def error_from
     yield
     nil

@@ -444,11 +444,13 @@ module Tether
       # @param client [Client] the connection
       # @param sid [String] the token the server echoes back
       # @param subject [String] the subject or pattern
+      # @param on_denied [#call, nil] receives the error when the server denies the subscription, on the reader thread
       # @yieldparam msg [Protocol::Msg] each message, on the reader thread
-      def initialize(client:, sid:, subject:, &block)
+      def initialize(client:, sid:, subject:, on_denied: nil, &block)
         @client = client
         @sid = sid
         @subject = subject
+        @on_denied = on_denied
         @block = block
         @closed = false
       end
@@ -460,6 +462,16 @@ module Tether
         nil
       rescue StandardError => e
         @client.report_handler_error(e, msg)
+      end
+
+      # Reports that the server denied this subscription, so nothing will arrive on it.
+      #
+      # @api private
+      # @param error [Exception] the error
+      # @return [void] nothing
+      def fail(error)
+        @on_denied&.call(error) unless @closed
+        nil
       end
 
       # Stops delivery and tells the server.

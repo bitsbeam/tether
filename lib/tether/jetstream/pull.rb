@@ -200,7 +200,8 @@ module Tether
         epoch = (@epoch += 1)
         @last_activity = Deadline.now
         @inbox = @client.new_inbox
-        @resolver = @client.resolver(@inbox) { |msg| receive(msg, epoch) }
+        denied = ->(error) { @buffer.post([:terminal, error, epoch]) }
+        @resolver = @client.resolver(@inbox, on_denied: denied) { |msg| receive(msg, epoch) }
       end
 
       def close_session

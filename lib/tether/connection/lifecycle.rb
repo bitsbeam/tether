@@ -207,7 +207,7 @@ module Tether
       # @return [void] nothing
       def error_received(error)
         if error.is_a?(PermissionsViolationError) && (subject = error.subscription_subject)
-          @registry.to_a.each { |entry| entry.fail(error) if entry.subject == subject && entry.respond_to?(:fail) }
+          @registry.to_a.each { |entry| entry.fail(error) if entry.subject == subject }
         end
         @events.error(error)
         nil

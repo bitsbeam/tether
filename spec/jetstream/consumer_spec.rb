@@ -15,6 +15,10 @@ RSpec.describe Tether::JetStream::Consumer do
     consumer.consume(on_error: ->(error) { errors.push(error) }, **options, &block)
   end
 
+  def denied_consumer
+    denied_inbox_client.jetstream.consumer("S", "c", lookup: false)
+  end
+
   def data_until(last, timeout: 10)
     seen = []
     eventually(timeout: timeout) { (seen << received.pop(timeout: 0.05)&.data).last == last }
@@ -194,6 +198,10 @@ RSpec.describe Tether::JetStream::Consumer do
   end
 
   describe "#fetch" do
+    it "raises PermissionsViolationError at once when the server denies the inbox" do
+      expect { denied_consumer.fetch(1, timeout: 5) }.to raise_error(Tether::PermissionsViolationError)
+    end
+
     it "returns a full batch as soon as it is complete" do
       store(10)
 
@@ -408,6 +416,13 @@ RSpec.describe Tether::JetStream::Consumer do
   end
 
   describe "#consume" do
+    it "ends with PermissionsViolationError when the server denies the inbox" do
+      loop = denied_consumer.consume(on_error: ->(error) { errors.push(error) }) { nil }
+
+      expect { loop.wait(timeout: 5) }.to raise_error(Tether::PermissionsViolationError)
+      expect(errors.pop(timeout: 1)).to be_a(Tether::PermissionsViolationError)
+    end
+
     it "delivers messages to the block in order" do
       store(20)
 

@@ -78,15 +78,21 @@ module Tether
     end
 
     class Resolver
+      interface _DenialHandler
+        def call: (Exception error) -> void
+      end
+
       attr_reader sid: String
       attr_reader subject: String
       attr_reader client: Client
 
       @block: ^(Protocol::Msg msg) -> void
+      @on_denied: _DenialHandler?
       @closed: bool
 
-      def initialize: (client: Client, sid: String, subject: String) { (Protocol::Msg msg) -> void } -> void
+      def initialize: (client: Client, sid: String, subject: String, ?on_denied: _DenialHandler?) { (Protocol::Msg msg) -> void } -> void
       def deliver: (Protocol::Msg msg) -> void
+      def fail: (Exception error) -> void
       def unsubscribe: () -> void
       def close: (?Exception? _error) -> void
       alias abandon close

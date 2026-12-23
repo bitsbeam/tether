@@ -69,7 +69,7 @@ module Tether
     def on_status: () { (Connection::Lifecycle::status status) -> void } -> registration
 
     def services: (?prefix: String) -> Service::Registry
-    def resolver: (String subject) { (Protocol::Msg msg) -> void } -> Connection::Resolver
+    def resolver: (String subject, ?on_denied: Connection::Resolver::_DenialHandler?) { (Protocol::Msg msg) -> void } -> Connection::Resolver
     def listen: () { (Symbol event, untyped detail) -> void } -> registration
     def timer: () -> Connection::Timer
     def generation: () -> Integer
@@ -94,6 +94,7 @@ module Tether
     def inbox: () -> Connection::Inbox
     def collect: (Thread::Queue replies, String subject, Deadline deadline, max: Integer?, stall: Numeric?, sentinel: _Sentinel?) -> Array[Protocol::Msg]
                | (Thread::Queue replies, String subject, Deadline deadline, max: Integer?, stall: Numeric?, sentinel: _Sentinel?) { (Protocol::Msg msg) -> void } -> Integer
+    def take_reply: (Thread::Queue replies, Deadline deadline) -> Protocol::Msg?
     def no_responders: (String subject, Array[Protocol::Msg] collected) -> nil
   end
 end

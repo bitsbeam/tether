@@ -8,6 +8,7 @@ module Tether
       @pending: Hash[String, Thread::Queue]
       @lock: Thread::Mutex
       @counter: Integer
+      @denial: Exception?
       @resolver: Resolver?
       @listener: Events::Registration?
 
@@ -19,6 +20,7 @@ module Tether
       private
 
       def start: () -> void
+      def denied: (Exception error) -> void
       def interrupted: (Symbol event) -> void
       def register: (Thread::Queue waiter) -> String
       def await: (Thread::Queue waiter, String subject, Deadline deadline) -> Protocol::Msg

@@ -47,7 +47,8 @@ module Tether
         return Batch.new([]) if @deadline.expired?
 
         frames = Thread::Queue.new
-        resolver = @client.resolver(inbox = @client.new_inbox) { |msg| frames.push(msg) }
+        inbox = @client.new_inbox
+        resolver = @client.resolver(inbox, on_denied: frames.method(:push)) { |msg| frames.push(msg) }
         @consumer.request_next(inbox, batch: @batch, expires: @expires, max_bytes: @max_bytes, no_wait: @no_wait,
                                       heartbeat: @heartbeat, flush: true, **@options)
         messages = []
@@ -80,6 +81,7 @@ module Tether
         loop do
           msg = frames.pop(timeout: @deadline.with_at_most(@idle).remaining)
           return silence unless msg
+          return msg if msg.is_a?(Exception)
 
           status = PullStatus.of(msg)
           next if status&.heartbeat?

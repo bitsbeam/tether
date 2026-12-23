@@ -7,6 +7,9 @@ module Tether
     # One resolver on `<prefix>.<nuid>.*` serves every request of a
     # connection. Replies are matched to waiters on the reader thread by the
     # last subject token, so a reply never waits behind user code.
+    #
+    # When the server denies that subscription no reply can arrive, so requests
+    # fail without being sent until a reconnect subscribes again.
     class Inbox
       # @return [String] the subject prefix this connection's replies arrive on
       attr_reader :prefix
@@ -21,6 +24,7 @@ module Tether
         @counter = 0
         @resolver = nil
         @listener = nil
+        @denial = nil
       end
 
       # Publishes a request and waits for the first reply.
@@ -32,6 +36,7 @@ module Tether
       # @return [Protocol::Msg] the first reply
       # @raise [NoRespondersError] if the server reports nobody is subscribed
       # @raise [TimeoutError] if the deadline passes first
+      # @raise [PermissionsViolationError] if the server denies the inbox subscription
       # @raise [DisconnectedError] if the connection is lost while waiting
       def request(subject, payload, deadline:, headers: nil)
         start
@@ -64,20 +69,29 @@ module Tether
         @lock.synchronize do
           return if @resolver
 
-          @resolver = @client.resolver("#{@prefix}.*") { |msg| resolve(msg) }
+          @resolver = @client.resolver("#{@prefix}.*", on_denied: method(:denied)) { |msg| resolve(msg) }
           @listener = @client.listen { |event, _| interrupted(event) }
         end
       end
 
+      def denied(error)
+        @lock.synchronize { @denial = error }
+        fail_all(error)
+      end
+
       def interrupted(event)
         case event
-        when :disconnect then fail_all(DisconnectedError.new("connection lost while waiting for a reply"))
+        when :disconnect
+          @lock.synchronize { @denial = nil }
+          fail_all(DisconnectedError.new("connection lost while waiting for a reply"))
         when :close then fail_all(ConnectionClosedError.new("connection closed while waiting for a reply"))
         end
       end
 
       def register(waiter)
         @lock.synchronize do
+          raise @denial if @denial
+
           token = (@counter += 1).to_s(36)
           @pending[token] = waiter
           token

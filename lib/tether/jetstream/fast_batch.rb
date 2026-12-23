@@ -195,7 +195,7 @@ module Tether
       def listen
         replies = @replies
         @prefix = "#{@client.new_inbox}.#{@id}"
-        @resolver = @client.resolver("#{@prefix}.>") { |msg| replies.push(msg) }
+        @resolver = @client.resolver("#{@prefix}.>", on_denied: replies.method(:push)) { |msg| replies.push(msg) }
         @listener = @client.listen { |event, _| interrupted(replies, event) }
       end
 
