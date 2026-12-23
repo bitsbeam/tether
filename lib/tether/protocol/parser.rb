@@ -83,20 +83,14 @@ module Tether
       # @return [Symbol] :control or :payload
       def state = @awaiting_payload ? AWAITING_PAYLOAD : AWAITING_CONTROL_LINE
 
-      # @return [Integer, nil] largest frame accepted, from the server's INFO
-      attr_accessor :max_payload
-
       # @return [Object] the receiver of parsed frames, replaced once the handshake is over
       attr_writer :dispatcher
 
       # @param dispatcher [Object] receives the parsed frames
       # @param max_control_line [Integer] sanity bound on a single control line
-      # @param max_payload [Integer, nil] reject a frame larger than the server
-      #   advertised in INFO, rather than buffering toward it
-      def initialize(dispatcher, max_control_line: DEFAULT_MAX_CONTROL_LINE, max_payload: nil)
+      def initialize(dispatcher, max_control_line: DEFAULT_MAX_CONTROL_LINE)
         @dispatcher = dispatcher
         @max_control_line = max_control_line
-        @max_payload = max_payload
         @buffer = String.new(capacity: COMPACT_THRESHOLD, encoding: BINARY)
         reset!
       end
@@ -210,9 +204,9 @@ module Tether
             next
           end
 
-          if (header_size && header_size > needed) || (@max_payload && needed > @max_payload)
+          if header_size && header_size > needed
             @position = pos
-            return reject_sizes(subject, header_size, needed)
+            return fail_protocol!("header size exceeds total size on #{subject}")
           end
 
           pos = line_end + CRLF_SIZE
@@ -245,12 +239,6 @@ module Tether
 
         @position = pos
         compact
-      end
-
-      def reject_sizes(subject, header_size, needed)
-        return fail_protocol!("header size exceeds total size on #{subject}") if header_size && header_size > needed
-
-        fail_protocol!("frame of #{needed} bytes exceeds max_payload #{@max_payload} on #{subject}")
       end
 
       def dispatch(start, line_end)

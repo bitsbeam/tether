@@ -162,27 +162,11 @@ RSpec.describe Tether::Protocol::Parser do
       expect(dispatcher.events.first.first).to eq(:protocol_error)
     end
 
-    it "refuses a frame larger than the max_payload the server advertised" do
-      bounded = described_class.new(dispatcher, max_payload: 1024)
-      bounded.feed("MSG foo 1 2048\r\n")
-
-      expect(dispatcher.events).to eq([[:protocol_error, "frame of 2048 bytes exceeds max_payload 1024 on foo"]])
-    end
-
     it "refuses a control line past the sanity bound" do
       bounded = described_class.new(dispatcher, max_control_line: 32)
       bounded.feed("INFO #{"x" * 64}")
 
       expect(dispatcher.events).to eq([[:protocol_error, "control line exceeds 32 bytes"]])
-    end
-  end
-
-  describe "#max_payload=" do
-    it "bounds the frames accepted from then on" do
-      parser.max_payload = 8
-      feed("MSG foo 1 16\r\n")
-
-      expect(dispatcher.events).to eq([[:protocol_error, "frame of 16 bytes exceeds max_payload 8 on foo"]])
     end
   end
 
