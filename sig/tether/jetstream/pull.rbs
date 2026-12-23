@@ -74,6 +74,7 @@ module Tether
       def pull_more: () -> void
       def report: (Exception? error) -> void
       def failed: (Exception error, Message message) -> void
+      def report_to_client: (Exception error) -> void
       def finish: (?Exception? error) -> nil
       def await_end: (Deadline deadline) -> bool
       def own_worker?: () -> bool

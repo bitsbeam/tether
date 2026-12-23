@@ -364,6 +364,18 @@ RSpec.describe Tether::JetStream::Pull do
   end
 
   describe "#on_error" do
+    it "leaves the closing of the client to on_close when the loop has no handler" do
+      client = Tether.connect(SharedNatsServer.instance.uri)
+      loop = client.jetstream.consumer(stream.name, consumer.name).consume(&:ack)
+      closing = lambda do
+        client.close
+        error_from { loop.wait(timeout: 2) }
+      end
+
+      expect(&closing).not_to output.to_stderr
+      expect(loop.error).to be_a(Tether::ConnectionClosedError)
+    end
+
     it "registers another handler for warnings and the terminal error" do
       loop = consume
       loop.on_error { |error| received.push(error) }

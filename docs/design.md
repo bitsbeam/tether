@@ -1276,9 +1276,9 @@ consuming.wait(timeout: nil)           # block until it ends; raises if it ended
 consuming.stopped? ; consuming.error
 ```
 
-Without an `on_error` handler, a loop's warnings and errors go to the connection's `on_error`. An
-exception raised by the block is reported there too, as a `HandlerError` carrying the message, and
-the loop continues.
+Without an `on_error` handler, a loop's warnings and errors go to the connection's `on_error`,
+except the closing of the client, which `on_close` already announces. An exception raised by the
+block is reported there too, as a `HandlerError` carrying the message, and the loop continues.
 
 **Messages**: the same engine, driven by the caller.
 

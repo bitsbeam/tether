@@ -356,13 +356,17 @@ module Tether
         return unless error
 
         handlers = @lock.synchronize { @error_handlers.dup }
-        return @client.report_error(error) if handlers.empty?
+        return report_to_client(error) if handlers.empty?
 
         handlers.each do |handler|
           handler.call(error)
         rescue StandardError => e
           @client.report_handler_error(e)
         end
+      end
+
+      def report_to_client(error)
+        @client.report_error(error) unless error.is_a?(ConnectionClosedError)
       end
 
       def finish(error = nil)
