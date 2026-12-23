@@ -49,7 +49,7 @@ that names it, not a silently ignored typo. The options you are most likely to n
 | Option | Default | Meaning |
 |---|---|---|
 | `name:` | `nil` | connection name shown in server monitoring |
-| `connect_timeout:` | `2` | seconds for DNS, TCP, TLS and the handshake of one attempt |
+| `connect_timeout:` | `2` | seconds for DNS, TCP, TLS and the handshake of one attempt; slow DNS is only cut short on Ruby 3.4 or newer |
 | `reconnect:` | `true` | `false`, or a hash of reconnect settings, see below |
 | `retry_on_failed_connect:` | `false` | return a `:reconnecting` client when no server is reachable yet |
 | `ping_interval:`, `max_pings_out:` | `120`, `2` | keepalive: seconds between PINGs, and how many may go unanswered |

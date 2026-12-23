@@ -49,7 +49,7 @@ RSpec.describe Tether::Connection::Transport do
     end
 
     it "gives up by the deadline when the host name takes too long to resolve" do
-      skip "needs a Ruby whose Socket.tcp has open_timeout" unless described_class::OPEN_TIMEOUT
+      skip "needs Ruby 3.4, the first to honor a resolution timeout" if RUBY_VERSION < "3.4"
       stuck = Thread::Queue.new
       allow(Addrinfo).to receive(:getaddrinfo) { stuck.pop(timeout: 3) || raise(SocketError, "gave up") }
       slow = described_class.new(URI.parse("nats://localhost:#{port}"))
