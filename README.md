@@ -112,8 +112,9 @@ before the first connect, build the client first: `nc = Tether::Client.new(url);
 ### Reconnecting
 
 When the connection is lost the client becomes `:reconnecting` and tries each known server in turn, including the ones
-the cluster advertised, waiting two seconds plus jitter after each full pass. On success it restores every subscription
-and sends what was published meanwhile. While it is away:
+the cluster advertised, waiting two seconds plus jitter after each full pass, or before the first attempt when the lost
+connection had lasted less than that. On success it restores every subscription and sends what was published meanwhile.
+While it is away:
 
 - `publish` buffers up to 8 MiB, then raises `Tether::ReconnectBufferFullError`. It never blocks.
 - A `request` or `flush` that was waiting fails at once with `Tether::DisconnectedError`, which is `retryable?`.

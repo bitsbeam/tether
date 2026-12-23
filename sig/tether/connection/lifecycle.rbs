@@ -30,6 +30,8 @@ module Tether
       @transport: Transport?
       @reader: Thread?
       @drainer: Thread?
+      @connected_at: Float?
+      @brief_connections: Integer
       @closed: Thread::Queue
 
       def initialize: (Client::urls urls, Options options) -> void
@@ -62,6 +64,8 @@ module Tether
       def start_recovery: (Exception error) -> void
       def recover: (Transport transport, Thread? reader, Exception? error) -> void
       def reconnect_loop: () -> void
+      def settle: () -> void
+      def jitter: () -> Float
       def next_server: () -> Server?
       def try_reconnect: (Server server) -> bool
       def pause: (Integer attempt) -> void

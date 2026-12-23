@@ -131,7 +131,9 @@ module Tether
         case @status
         when :closed then raise ConnectionClosedError, "connection is closed"
         when :draining then raise ConnectionDrainingError, "connection is draining"
-        when :connected then connection_lost(@transport)
+        when :connected
+          @wakeup.push(true)
+          connection_lost(@transport)
         else @wakeup.push(true)
         end
         nil
@@ -237,6 +239,8 @@ module Tether
         @transport = nil
         @reader = nil
         @drainer = nil
+        @connected_at = nil
+        @brief_connections = 0
         @closed = Thread::Queue.new
       end
 
@@ -299,6 +303,7 @@ module Tether
         @server = server
         @server_info = result.info
         @transport = result.transport
+        @connected_at = Deadline.now
         result.parser.dispatcher = @dispatcher
         @writer.attach(result.transport) { @registry.replay_frames }
         @keepalive.start
@@ -361,6 +366,7 @@ module Tether
       end
 
       def reconnect_loop
+        settle
         attempt = 0
         until @status == :closed
           pause(attempt) if attempt.positive? && (attempt % [@pool.size, 1].max).zero?
@@ -370,6 +376,16 @@ module Tether
         end
       rescue StandardError => e
         close(e)
+      end
+
+      # A server that accepts a connection only to drop it counts as a failed
+      # attempt, or the client would reconnect to it in a tight loop.
+      def settle
+        brief = @connected_at && Deadline.now - @connected_at < @options.reconnect[:wait]
+        @brief_connections = brief ? @brief_connections + 1 : 0
+        return pause(0) if brief
+
+        @wakeup.pop(timeout: jitter) unless @options.reconnect[:delay]
       end
 
       def next_server
@@ -393,13 +409,13 @@ module Tether
       end
 
       def pause(attempt)
-        settings = @options.reconnect
-        delay = if settings[:delay]
-                  settings[:delay].call(attempt)
-                else
-                  settings[:wait] + (rand * (@server&.uri&.scheme == "tls" ? settings[:tls_jitter] : settings[:jitter]))
-                end
-        @wakeup.pop(timeout: delay)
+        delay = @options.reconnect[:delay]
+        seconds = delay ? delay.call(@brief_connections + attempt) : @options.reconnect[:wait] + jitter
+        @wakeup.pop(timeout: seconds)
+      end
+
+      def jitter
+        rand * @options.reconnect[@server&.uri&.scheme == "tls" ? :tls_jitter : :jitter]
       end
 
       def await_close(deadline)

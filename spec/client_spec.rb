@@ -1379,6 +1379,13 @@ RSpec.describe Tether::Client do
       expect(events.pop(timeout: 2)).to eq([:disconnect, nil])
     end
 
+    it "reconnects without waiting even when the connection is new" do
+      client = connect(reconnect: { wait: 30, jitter: 30 })
+      client.force_reconnect
+
+      expect(eventually { client.connected? && client.stats.reconnects == 1 }).to be(true)
+    end
+
     it "cuts short the wait of a reconnect in progress" do
       client = connect(proxy.uri, reconnect: { wait: 30, jitter: 0 })
       errors = record(client, :reconnect_error)
@@ -1865,6 +1872,31 @@ RSpec.describe Tether::Client do
   end
 
   describe "#on_reconnect" do
+    it "waits before returning to a server that dropped the connection right after accepting it" do
+      client = connect(fake_server.uri, reconnect: { wait: 0.5, jitter: 0 })
+      events = record(client, :reconnect)
+      fake_server.drop
+
+      expect(events.pop(timeout: 0.25)).to be_nil
+      expect(events.pop(timeout: 2)).to match([:reconnect, have_attributes(url: fake_server.uri)])
+    end
+
+    it "passes a growing attempt to delay: while the server keeps dropping the connection" do
+      attempts = Thread::Queue.new
+      delay = lambda do |attempt|
+        attempts.push(attempt)
+        0
+      end
+      client = connect(fake_server.uri, reconnect: { delay: delay })
+      events = record(client, :reconnect)
+      2.times do
+        fake_server.drop
+        events.pop(timeout: 2)
+      end
+
+      expect(take(attempts, 2)).to eq([1, 2])
+    end
+
     it "receives the server reconnected to" do
       client = connect(proxy.uri, reconnect: ClientHelper::FAST_RECONNECT)
       events = record(client, :reconnect)

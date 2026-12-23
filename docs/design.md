@@ -415,6 +415,11 @@ Reconnect is one loop on one transient thread, started when the socket is lost w
 1. Enter `:reconnecting`. Switch the writer to its reconnect buffer, close the socket, and join
    the reader and flusher. Fail every in-flight request and flush with `DisconnectedError`. Emit
    `:disconnect` with the cause.
+   Then wait a random jitter, so the clients of a restarted server do not return all at once. A
+   connection that lasted less than `wait` seconds counts as a failed attempt and is followed by
+   the full wait of step 3, so a server that accepts connections only to drop them is not retried
+   in a tight loop; `delay` then counts such connections as attempts.
+   `force_reconnect` skips either wait.
 2. Take the next server from the pool. A server that has failed `max_attempts` times in a row is
    dropped; when the pool is empty, close with `NoServersError`.
 3. After each full pass over the pool, wait `wait` seconds plus a random jitter (`jitter`, or
