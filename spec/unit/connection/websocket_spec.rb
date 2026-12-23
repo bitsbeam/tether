@@ -415,6 +415,35 @@ RSpec.describe Tether::Connection::WebSocket do
     end
   end
 
+  describe "#offer" do
+    it "writes whole frames and returns true while the socket has room" do
+      connected do |transport, server|
+        expect(transport.offer("PING\r\n")).to be(true)
+        expect(server.read_frame.payload).to eq("PING\r\n")
+      end
+    end
+  end
+
+  describe "#flush" do
+    it "finishes the frames an offer left behind before anything written later" do
+      data = Random.bytes(8 * 1024 * 1024)
+
+      connected do |transport, server|
+        whole = transport.offer(data)
+        sending = Thread.new do
+          transport.flush(deadline)
+          transport.write("last", deadline)
+        end
+        received = String.new(encoding: Encoding::BINARY)
+        received << server.read_frame.payload while received.bytesize < data.bytesize + 4
+        sending.join(5)
+
+        expect(whole).to be(false)
+        expect(received == "#{data}last".b).to be(true)
+      end
+    end
+  end
+
   describe "#write" do
     it "sends the bytes in a masked binary frame" do
       connected do |transport, server|

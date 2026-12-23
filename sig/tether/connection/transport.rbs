@@ -11,6 +11,7 @@ module Tether
       @socket: Socket?
       @io: io?
       @tls: bool
+      @backlog: String
 
       def self.for: (URI::Generic uri, Options options) -> Transport
 
@@ -22,6 +23,8 @@ module Tether
       def remote_address: () -> Addrinfo?
       def tls_state: () -> TLS::State?
       def read: (?Deadline deadline) -> String?
+      def offer: (String data) -> bool
+      def flush: (Deadline deadline) -> void
       def write: (String data, ?Deadline deadline) -> Integer
       def close: () -> void
       def abandon: () -> void
@@ -30,6 +33,8 @@ module Tether
       private
 
       def label: () -> String
+      def after_backlog: (String data) -> String
+      def send_all: (String data, Deadline deadline) -> void
       def negotiate: (OpenSSL::SSL::SSLSocket tls, Deadline deadline) -> void
       def write_some: (io io, String chunk, Deadline deadline) -> Integer
       def wait: (direction direction, Deadline deadline, String action) -> void

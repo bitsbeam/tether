@@ -36,7 +36,6 @@ module Tether
       @inflater: Zlib::Inflate?
       @write_lock: Thread::Mutex
       @control: Thread::Queue
-      @backlog: String
       @close_sent: bool
       @inbound: String
       @partial: String
@@ -48,6 +47,8 @@ module Tether
       def open: (Deadline deadline) -> self
       def upgrade_to_tls: (OpenSSL::SSL::SSLContext context, String hostname, Deadline deadline) -> self
       def read: (?Deadline deadline) -> String?
+      def offer: (String data) -> bool
+      def flush: (Deadline deadline) -> void
       def write: (String data, ?Deadline deadline) -> Integer
       def close: () -> void
 
@@ -85,6 +86,7 @@ module Tether
       def closing: (String payload) -> void
       def violation: (String message) -> bot
       def send_close: (Integer code) -> void
+      def framed: (String data) -> String
       def queued_control: (String out) -> String
       def flush_control: () -> void
       def write_backlog: (String backlog) -> void

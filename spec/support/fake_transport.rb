@@ -22,6 +22,11 @@ class FakeTransport
     data.bytesize
   end
 
+  def offer(data)
+    write(data)
+    true
+  end
+
   def written
     @lock.synchronize { @written.dup }
   end

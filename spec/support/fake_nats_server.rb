@@ -42,6 +42,7 @@ class FakeNatsServer
   end
 
   def stop
+    resume
     @listener.close
     drop
   rescue IOError
@@ -55,6 +56,15 @@ class FakeNatsServer
   # Writes raw protocol bytes to every connected client.
   def push(bytes)
     @lock.synchronize { @clients.dup }.each { |client| client.write(bytes) }
+  end
+
+  # Stops reading, so what clients write piles up in the socket, until {#resume}.
+  def pause
+    @resumed = Thread::Queue.new
+  end
+
+  def resume
+    @resumed&.close
   end
 
   def received
@@ -98,6 +108,7 @@ class FakeNatsServer
 
   def serve(client)
     loop do
+      @resumed&.pop
       data = client.readpartial(64 * 1024)
       @lock.synchronize { @received << data }
       data.scan("PING\r\n").size.times { client.write("PONG\r\n") if answer? }

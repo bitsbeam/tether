@@ -5,10 +5,11 @@ module Tether
     # The outbound buffer of a connection and the only code that writes to
     # its socket.
     #
-    # Two locks keep a slow socket from stalling the client. The buffer lock
+    # A lock and a token keep a slow socket from stalling the client. The buffer lock
     # guards the buffer, the mode and the PONG FIFO, and is never held across
-    # I/O. The I/O lock serializes socket writes: its holder swaps the buffer
-    # out under the buffer lock and writes the detached bytes.
+    # I/O. The I/O token serializes socket writes: its holder swaps the buffer
+    # out under the buffer lock and writes the detached bytes. It is a queue of
+    # one and not a mutex because {#close} waits for it with a deadline.
     class Writer
       # Frames accumulate until this much is waiting, at which point the thread
       # that filled it writes instead of waiting for the flusher.
@@ -22,6 +23,9 @@ module Tether
       # progress, which is the only back-pressure on a connected client.
       HARD_CAP = 8 * 1024 * 1024
 
+      # Seconds {#close} may take to write what is buffered.
+      CLOSE_TIMEOUT = 1
+
       # @param write_timeout [Numeric] seconds one buffer may take to reach the socket
       # @param reconnect_buffer [Integer] bytes that may accumulate during an outage; 0 refuses them
       # @param counters [Counters] the connection's traffic counters
@@ -32,9 +36,10 @@ module Tether
         @counters = counters
         @on_failure = on_failure
         @buffer_lock = Mutex.new
-        @io_lock = Mutex.new
+        @io_token = Thread::Queue.new << true
         @buffer = empty_buffer
-        @spare = empty_buffer
+        @backlogged = false
+        @buffered_messages = @unsent_messages = 0
         @pongs = []
         @buffered_pings = 0
         @mode = :buffering
@@ -52,12 +57,14 @@ module Tether
       # @yieldreturn [String] frames to send first
       # @return [void] nothing
       def attach(transport)
-        @io_lock.synchronize do
+        exclusively(Deadline.infinite) do
           @buffer_lock.synchronize do
             return if @mode == :closed
 
             pending = @buffer
             @buffer = empty_buffer << yield << pending
+            @backlogged = false
+            @unsent_messages = 0
             @transport = transport
             @mode = :open
           end
@@ -88,7 +95,8 @@ module Tether
       # since the flusher swaps out the whole buffer.
       #
       # @param frame [String] a whole frame
-      # @param flush [Boolean] write before returning when the socket is free
+      # @param flush [Boolean] write what the socket accepts before returning, leaving the rest to the
+      #   flusher, so the caller never waits for the socket
       # @param control [Boolean] whether this is a SUB or UNSUB, which an outage drops because reconnect replays them
       # @param messages [Integer] how many published messages the frame holds
       # @return [void] nothing
@@ -100,15 +108,13 @@ module Tether
           next 0 unless accept?(frame, control)
 
           @counters.messages_out += messages
+          @buffered_messages += messages
           @buffer << frame
           @mode == :open ? @buffer.bytesize : 0
         end
         return if size.zero?
 
-        if size >= HARD_CAP then drain(wait: true)
-        elsif flush || size >= BUFFER_LIMIT then drain(wait: false) || kick
-        elsif size == frame.bytesize then kick
-        end
+        flush ? offer || kick : relieve(size, frame)
         nil
       end
 
@@ -126,7 +132,7 @@ module Tether
 
           append_ping(waiter)
         end
-        drain(wait: false) || kick
+        offer || kick
         nil
       end
 
@@ -176,11 +182,16 @@ module Tether
 
       # Stops for good. Waiting callers are released with a closed error.
       #
-      # @param flush [Boolean] make one last attempt to write what is buffered
-      # @return [void] nothing
+      # @param flush [Boolean] make one last attempt to write what is buffered, waiting for a write in
+      #   progress on another thread
+      # @return [Integer] published messages that were not handed to the socket whole
       def close(flush: false)
-        final_write if flush
+        deadline = Deadline.after(CLOSE_TIMEOUT)
+        exclusively(deadline) { write_pending(deadline) } if flush
+        unsent = 0
         waiters = @buffer_lock.synchronize do
+          unsent = @buffered_messages + @unsent_messages
+          @buffered_messages = @unsent_messages = 0
           @mode = :closed
           @transport = nil
           @buffer = empty_buffer
@@ -189,14 +200,14 @@ module Tether
         error = ConnectionClosedError.new("connection is closed")
         waiters.each { |waiter| waiter&.push(error) }
         @kick.close
-        @flusher.join(1) if @flusher && @flusher != Thread.current
-        nil
+        @flusher.join(deadline.remaining) if @flusher && @flusher != Thread.current
+        unsent
       end
 
       private
 
       def empty_buffer
-        String.new(capacity: BUFFER_LIMIT, encoding: Encoding::BINARY)
+        String.new(encoding: Encoding::BINARY)
       end
 
       def accept?(frame, control)
@@ -229,53 +240,79 @@ module Tether
         waiters
       end
 
-      def drain(wait:)
-        if wait
-          @io_lock.lock
-        else
-          return false unless @io_lock.try_lock
+      def relieve(size, frame)
+        if size >= HARD_CAP then drain(Deadline.infinite)
+        elsif size >= BUFFER_LIMIT then drain(Deadline.after(0)) || kick
+        elsif size == frame.bytesize then kick
         end
-        failure = begin
-          write_pending(Deadline.after(@write_timeout))
+      end
+
+      # Runs the block while no other thread writes to the socket.
+      def exclusively(deadline)
+        return false unless @io_token.pop(timeout: deadline.remaining)
+
+        begin
+          yield
         ensure
-          @io_lock.unlock
+          @io_token.push(true)
         end
-        @on_failure.call(*failure) if failure
-        true
+      end
+
+      def drain(deadline)
+        written = exclusively(deadline) { write_pending(Deadline.after(@write_timeout)) }
+        settle(written)
+      end
+
+      def offer
+        settle(exclusively(Deadline.after(0)) { offer_pending })
+      end
+
+      def settle(result)
+        @on_failure.call(*result) if result.is_a?(Array)
+        result ? true : false
       end
 
       def write_pending(deadline)
         transport, data = swap
-        return unless data
+        return true unless transport
 
-        transport.write(data, deadline)
-        @counters.bytes_out += data.bytesize
-        data.clear
-        @spare = data
-        nil
+        data.empty? ? transport.flush(deadline) : transport.write(data, deadline)
+        sent(data)
       rescue ConnectionError, TimeoutError => e
-        @spare = empty_buffer
         [transport, e]
+      end
+
+      def offer_pending
+        transport, data = swap
+        return true unless transport
+        return sent(data) if transport.offer(data)
+
+        @counters.bytes_out += data.bytesize
+        @buffer_lock.synchronize { @backlogged = true }
+        false
+      rescue ConnectionError => e
+        [transport, e]
+      end
+
+      def sent(data)
+        @counters.bytes_out += data.bytesize
+        @buffer_lock.synchronize do
+          @backlogged = false
+          @unsent_messages = 0
+        end
+        true
       end
 
       def swap
         @buffer_lock.synchronize do
-          next if @mode != :open || @buffer.empty?
+          next if @mode != :open || (@buffer.empty? && !@backlogged)
 
           data = @buffer
-          @buffer = @spare
+          @buffer = empty_buffer
           @buffered_pings = 0
+          @unsent_messages += @buffered_messages
+          @buffered_messages = 0
           [@transport, data]
-        end
-      end
-
-      def final_write
-        return unless @io_lock.try_lock
-
-        begin
-          write_pending(Deadline.after(1))
-        ensure
-          @io_lock.unlock
         end
       end
 
@@ -284,7 +321,7 @@ module Tether
 
         @flusher = Thread.new do
           Thread.current.name = "tether:flusher"
-          drain(wait: true) while @kick.pop
+          drain(Deadline.infinite) while @kick.pop
         end
       end
     end

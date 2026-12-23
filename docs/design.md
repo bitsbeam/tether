@@ -463,7 +463,8 @@ keeps a slow socket from stalling the rest of the client:
 
 - The **buffer lock** guards the buffer, the writer's mode and the FIFO of PONG waiters. It is held
   only to append bytes or to swap the buffer out. It is never held across I/O.
-- The **I/O lock** serializes socket writes. To write, a thread takes the I/O lock, swaps the
+- The **I/O lock** serializes socket writes. It is a queue holding one token, because `close` waits
+  for it with a deadline and a `Mutex` cannot. To write, a thread takes the I/O lock, swaps the
   buffer for an empty one under the buffer lock, releases the buffer lock, and writes the detached
   bytes. Taking the I/O lock before the swap keeps bytes in order.
 
@@ -475,8 +476,10 @@ the buffer reaches a hard cap of 8 MiB; past that, publishers wait for the write
 bounded by the write deadline. That is the only back-pressure on a connected client, and it applies
 only when the socket has stopped accepting data.
 
-`write(frame, flush: true)`, used for request publishes, writes before returning when the I/O lock
-is free and otherwise kicks. The reader thread and the timer thread never write: a `PONG` or a
+`write(frame, flush: true)`, used for request publishes, and the `PING` of a flush write what the
+socket accepts at that moment and leave the rest to the flusher, so the caller is back in time to
+honor its own deadline. The transport keeps the unwritten tail and sends it ahead of anything
+else. If the I/O lock is busy they only kick. The reader thread and the timer thread never write: a `PONG` or a
 keepalive `PING` is an append and a kick, so neither can block on the socket.
 
 Socket writes use `write_nonblock` in a loop with `IO#wait_writable(remaining)` against one
@@ -538,8 +541,8 @@ not be starved by user handlers: the request mux, `request_many`, the async publ
 the single-shot `fetch`, and the pull engine's consume loop. Its `deliver` runs on the reader thread
 and only does a hash lookup and a queue push or counter update.
 `Client#resolver(subject) { |msg| ... }` creates one; it is internal API, documented as such, and
-the block must obey the reader-thread rule. Appending a frame to the write buffer is allowed from a resolver, since it
-cannot block (5.4).
+the block must obey the reader-thread rule. A resolver must not publish: a publish that finds the write buffer full
+writes to the socket (5.4).
 
 This split is what keeps reply latency independent of user code. A request's reply goes reader
 thread → waiter queue → requester, with one thread handoff.
@@ -569,7 +572,9 @@ only appends and kicks.
   subscriptions are done, so handlers can still reply. A second `drain` while one is in progress
   waits for the first to finish, bounded by its own timeout, and returns. A `drain` without a live
   connection closes the client and raises `DisconnectedError`.
-- **`close`** is immediate: it writes what is in the buffer without waiting for the server, shuts
+- **`close`** does not wait for the server: it writes what is in the buffer, taking at most a second
+  even when another thread is in the middle of a write, and reports published messages it could not
+  send as a `ConnectionClosedError` event. Then it shuts
   the socket down in both directions and closes it, joins the reader and flusher, releases every
   waiter with `ConnectionClosedError`, closes subscriptions, and emits `:close`. It is idempotent.
   The shutdown matters after a fork: it ends the TCP connection even when a child process still

@@ -45,6 +45,26 @@ RSpec.describe Tether::Connection::Transport do
     end
   end
 
+  describe "#offer" do
+    it "keeps what the socket does not take and sends it ahead of the next write" do
+      server = open
+      data = Random.bytes(8 * 1024 * 1024)
+      whole = transport.offer(data)
+      sending = Thread.new { transport.write("last", Tether::Deadline.after(5)) }
+
+      expect(whole).to be(false)
+      expect(server.read(data.bytesize + 4) == data + "last".b).to be(true)
+      expect(sending.value).to eq(4)
+    end
+
+    it "raises ConnectionClosedError once the transport is closed" do
+      open
+      transport.close
+
+      expect { transport.offer("PING\r\n") }.to raise_error(Tether::ConnectionClosedError)
+    end
+  end
+
   describe "#read" do
     it "returns the bytes the peer sent" do
       open.write("INFO {}\r\n")

@@ -79,7 +79,6 @@ module Tether
         @inflater = nil
         @write_lock = Mutex.new
         @control = Thread::Queue.new
-        @backlog = binary
         @close_sent = false
         reset_inbound
       end
@@ -144,15 +143,31 @@ module Tether
       # @raise [TimeoutError] if the socket does not accept the data in time
       # @raise [ConnectionClosedError] if the socket fails or was closed
       def write(data, deadline = Deadline.infinite)
-        @write_lock.synchronize do
-          out = @backlog
-          @backlog = binary
-          queued_control(out)
-          messages(data, out)
-          super(out, deadline)
-        end
+        @write_lock.synchronize { super(framed(data), deadline) }
         flush_control
         data.bytesize
+      end
+
+      # Frames the data and writes what the socket accepts right now. See {Transport#offer}.
+      #
+      # @param data [String] NATS protocol bytes
+      # @return [Boolean] whether everything was written
+      # @raise [ConnectionClosedError] if the socket fails or was closed
+      def offer(data)
+        done = @write_lock.synchronize { super(framed(data)) }
+        flush_control if done
+        done
+      end
+
+      # Writes what an {#offer} left behind. See {Transport#flush}.
+      #
+      # @param deadline [Deadline] how long it may take
+      # @return [void] nothing
+      # @raise [TimeoutError] if the socket does not accept the data in time
+      # @raise [ConnectionClosedError] if the socket fails or was closed
+      def flush(deadline)
+        @write_lock.synchronize { super }
+        flush_control
       end
 
       # Sends a close frame if the socket takes it without waiting, then ends
@@ -447,6 +462,10 @@ module Tether
         @close_sent = true
         @control << frame(CLOSE, [code].pack("n"))
         flush_control
+      end
+
+      def framed(data)
+        messages(data, queued_control(binary))
       end
 
       def queued_control(out)

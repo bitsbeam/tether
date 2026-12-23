@@ -73,7 +73,7 @@ module Tether
       def drain_subscriptions: (Deadline deadline) -> void
       def await_close: (Deadline deadline) -> nil
       def begin_closing: () -> [ status, Transport?, Thread? ]?
-      def announce_close: (status previous, Exception? error) -> void
+      def announce_close: (status previous, Exception? error, Integer unsent) -> void
       def reset_after_fork: () -> void
     end
   end

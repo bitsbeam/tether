@@ -168,13 +168,13 @@ module Tether
         return unless previous
 
         @wakeup.push(true)
-        @writer.close(flush: %i[connected draining].include?(previous))
+        unsent = @writer.close(flush: %i[connected draining].include?(previous))
         transport&.close
         reader.join(2) if reader && reader != Thread.current
         @timer.stop
         @registry.close(error)
         @worker_pool.close
-        announce_close(previous, error)
+        announce_close(previous, error, unsent)
         nil
       end
 
@@ -452,8 +452,11 @@ module Tether
         end
       end
 
-      def announce_close(previous, error)
+      def announce_close(previous, error, unsent)
         @events.error(error) if error
+        if unsent.positive?
+          @events.error(ConnectionClosedError.new("closed before #{unsent} published messages were sent"))
+        end
         @events.notify(:close, error)
         @events.emit(:disconnect, error) if %i[connected draining].include?(previous)
         @events.emit(:close)

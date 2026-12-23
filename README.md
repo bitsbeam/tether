@@ -132,8 +132,8 @@ Tether.connect(url, reconnect: false)   # a lost connection closes the client
 `connected?`, `reconnecting?`, `draining?` and `closed?` to match. `nc.force_reconnect` drops the socket and reconnects.
 
 `nc.drain(timeout: 30)` is the graceful way out: it unsubscribes everything, waits for handlers to work through what was
-already received, flushes pending publishes and closes. `nc.close` closes immediately and is idempotent. A closed client
-is never reopened; build a new one.
+already received, flushes pending publishes and closes. `nc.close` writes what is buffered, for at most a second, and
+closes; messages it could not send are reported to `on_error`. A closed client is never reopened; build a new one.
 
 ## Timeouts and `Tether::Deadline`
 

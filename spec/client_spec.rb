@@ -4,6 +4,7 @@ RSpec.describe Tether::Client do
   include ClientHelper
 
   let(:nc) { connect }
+  let(:large) { 7 * 1024 * 1024 }
   let(:other) { connect }
   let(:certificates) { TlsCertificates.instance }
 
@@ -15,6 +16,14 @@ RSpec.describe Tether::Client do
   def restore(client)
     proxy.start
     eventually { client.connected? }
+  end
+
+  def stalled_client
+    client = connect(fake_server(info: { max_payload: large }).uri)
+    fake_server.pause
+    writing = Thread.new { client.publish("large", "x" * large) }
+    eventually { writing.status == "sleep" }
+    client
   end
 
   def plaintext_info(*urls)
@@ -838,6 +847,26 @@ RSpec.describe Tether::Client do
   end
 
   describe "#request" do
+    it "raises TimeoutError by its deadline when the server has stopped reading" do
+      client = connect(fake_server(info: { max_payload: large }).uri, write_timeout: 5)
+      fake_server.pause
+      started = Tether::Deadline.now
+
+      expect { client.request(topic, "x" * large, timeout: 0.2) }.to raise_error(Tether::TimeoutError)
+      expect(Tether::Deadline.now - started).to be < 1
+    end
+
+    it "sends the whole request once the server reads again" do
+      client = connect(fake_server(info: { max_payload: large }).uri)
+      fake_server.pause
+      error_from { client.request("large", "x" * large, timeout: 0.05) }
+      client.publish("after", "done")
+      fake_server.resume
+      client.flush
+
+      expect(fake_server.received).to include("#{large}\r\n#{"x" * large}\r\nPUB after 4\r\ndone\r\n")
+    end
+
     def respond_on(client, subject, &handler)
       client.subscribe(subject) { |msg| msg.respond(handler.call(msg)) }
       client.flush
@@ -1271,6 +1300,36 @@ RSpec.describe Tether::Client do
       nc.close
 
       expect(take(received, 100).compact.size).to eq(100)
+    end
+
+    it "waits for a write in progress on another thread, then writes what is buffered" do
+      client = stalled_client
+      100.times { client.publish("small", "x") }
+      closing = Thread.new { client.close }
+      eventually { closing.status == "sleep" }
+      fake_server.resume
+      closing.join(5)
+
+      expect(eventually { fake_server.received.scan("PUB small ").size == 100 }).to be(true)
+    end
+
+    it "reports how many published messages were never sent" do
+      client = stalled_client
+      errors = record(client, :error)
+      100.times { client.publish("small", "x") }
+      client.close
+
+      expect(errors.pop(timeout: 2)).to match([:error, have_attributes(message: /101 published messages/)])
+    end
+
+    it "reports the messages published during an outage" do
+      client = connect(proxy.uri, reconnect: ClientHelper::FAST_RECONNECT)
+      errors = record(client, :error)
+      outage(client)
+      3.times { client.publish(topic, "x") }
+      client.close
+
+      expect(errors.pop(timeout: 2)).to match([:error, have_attributes(message: /3 published messages/)])
     end
 
     it "closes the subscriptions" do

@@ -33,6 +33,7 @@ module Tether
         @socket = nil
         @io = nil
         @tls = false
+        @backlog = String.new(encoding: Encoding::BINARY)
       end
 
       # Opens the socket with TCP_NODELAY set, since frames are written whole.
@@ -114,6 +115,41 @@ module Tether
         raise ConnectionClosedError, "read failed on #{label}: #{e.message}"
       end
 
+      # Writes what the socket accepts right now, without waiting. The rest is
+      # kept and goes out ahead of the next {#write}, {#offer} or {#flush}.
+      #
+      # @param data [String] the bytes to send
+      # @return [Boolean] whether everything was written
+      # @raise [ConnectionClosedError] if the socket fails or was closed
+      def offer(data)
+        io = @io or raise ConnectionClosedError, "transport is closed"
+        data = after_backlog(data)
+        offset = 0
+        while offset < data.bytesize
+          rest = offset.zero? ? data : data.byteslice(offset, data.bytesize - offset)
+          result = io.write_nonblock(rest, exception: false)
+          unless result.is_a?(Integer)
+            @backlog = rest
+            return false
+          end
+          offset += result
+        end
+        true
+      rescue IOError, SystemCallError, OpenSSL::SSL::SSLError => e
+        raise ConnectionClosedError, "write failed on #{label}: #{e.message}"
+      end
+
+      # Writes what an {#offer} left behind.
+      #
+      # @param deadline [Deadline] how long it may take
+      # @return [void] nothing
+      # @raise [TimeoutError] if the socket does not accept the data in time
+      # @raise [ConnectionClosedError] if the socket fails or was closed
+      def flush(deadline)
+        send_all(after_backlog(""), deadline)
+        nil
+      end
+
       # Writes every byte or raises.
       #
       # @param data [String] the bytes to send
@@ -122,14 +158,9 @@ module Tether
       # @raise [TimeoutError] if the socket does not accept the data in time
       # @raise [ConnectionClosedError] if the socket fails or was closed
       def write(data, deadline = Deadline.infinite)
-        io = @io or raise ConnectionClosedError, "transport is closed"
         size = data.bytesize
-        offset = 0
-        offset += write_some(io, offset.zero? ? data : data.byteslice(offset, size - offset),
-                             deadline) while offset < size
+        send_all(after_backlog(data), deadline)
         size
-      rescue IOError, SystemCallError, OpenSSL::SSL::SSLError => e
-        raise ConnectionClosedError, "write failed on #{label}: #{e.message}"
       end
 
       # Ends the connection in both directions, which also unblocks a read
@@ -170,6 +201,24 @@ module Tether
 
       def label
         "#{@uri.host}:#{@uri.port}"
+      end
+
+      def after_backlog(data)
+        return data if @backlog.empty?
+
+        pending = @backlog
+        @backlog = String.new(encoding: Encoding::BINARY)
+        pending + data
+      end
+
+      def send_all(data, deadline)
+        io = @io or raise ConnectionClosedError, "transport is closed"
+        size = data.bytesize
+        offset = 0
+        offset += write_some(io, offset.zero? ? data : data.byteslice(offset, size - offset),
+                             deadline) while offset < size
+      rescue IOError, SystemCallError, OpenSSL::SSL::SSLError => e
+        raise ConnectionClosedError, "write failed on #{label}: #{e.message}"
       end
 
       def negotiate(tls, deadline)
