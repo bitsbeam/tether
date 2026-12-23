@@ -63,8 +63,8 @@ nc.on_reconnect { |server| log("reconnected to #{server.url}") }
 
 `on_disconnect { |error| }` and `on_close { }` are unchanged. New: `on_connect`,
 `on_reconnect_error`, `on_lame_duck`, `on_servers_discovered`, `on_status`. Handlers run on a
-dedicated thread, never on the read loop, and one that raises is caught, and logged when a
-`logger:` is set.
+dedicated thread, never on the read loop, and one that raises is caught, and written to the
+`logger:`, or to stderr without one.
 
 An exception in a subscription block was passed to `on_error` as it was. Tether wraps it in a
 `Tether::HandlerError`, with the original as `cause` and the message as `msg`.

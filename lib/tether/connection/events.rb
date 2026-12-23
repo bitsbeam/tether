@@ -37,7 +37,8 @@ module Tether
         end
       end
 
-      # @param logger [Logger, nil] receives exceptions raised by handlers
+      # @param logger [Logger, false, nil] receives errors nobody handles and exceptions raised by handlers;
+      #   nil writes them to stderr and false discards them
       def initialize(logger: nil)
         @logger = logger
         @handlers = Hash.new { |hash, name| hash[name] = [] }
@@ -170,9 +171,10 @@ module Tether
       end
 
       def log(error)
-        return unless @logger && error
+        return if error.nil? || @logger == false
 
-        @logger.error("tether: #{error.class}: #{error.message}")
+        text = "tether: #{error.class}: #{error.message}"
+        @logger ? @logger.error(text) : warn(text)
       end
     end
   end

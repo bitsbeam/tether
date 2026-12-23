@@ -615,7 +615,8 @@ caught; the exception is written to the client's `logger` and delivery continues
 bounded at 10,000 entries (`Events::QUEUE_LIMIT`) and an event that finds it full is dropped, so a
 handler that raises on every message, or a publisher hitting a permissions violation in a loop,
 cannot grow the queue without bound. An event nobody registered for is not queued at all; an error
-without an `on_error` handler goes to the `logger`. `nc.last_error` returns the most recent
+without an `on_error` handler goes to the `logger`, or to stderr when there is none, so that a
+handler that raises never fails in silence; `logger: false` discards it. `nc.last_error` returns the most recent
 asynchronous error, whether or not it was delivered.
 
 Handlers that belong to something narrower than the connection do not run on the event thread: a
@@ -798,7 +799,7 @@ Every option, with its default:
 | `token:`, `user:`, `password:`, `jwt:`, `nkey_seed:`, `nkey_seed_file:`, `credentials:`, `credentials_file:`, `auth:` | `nil` | see 5.11 |
 | `tls:` | `nil` | see 5.11 |
 | `websocket:` | `nil` | see 5.11 |
-| `logger:` | `nil` | a `Logger` for internal diagnostics; nothing is written without one |
+| `logger:` | `nil` | a `Logger` for errors nobody handles; without one they go to stderr, and `false` discards them |
 
 ### 6.2 Publishing
 

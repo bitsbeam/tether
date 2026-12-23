@@ -87,6 +87,15 @@ RSpec.describe Tether::Connection::Events do
       expect(seen.pop(timeout: 2)).to be_a(Tether::SlowConsumerError)
     end
 
+    it "warns about an error nobody handles when there is no logger" do
+      expect { described_class.new.error(Tether::Error.new("lost")) }
+        .to output("tether: Tether::Error: lost\n").to_stderr
+    end
+
+    it "stays silent with logger: false" do
+      expect { described_class.new(logger: false).error(Tether::Error.new("lost")) }.not_to output.to_stderr
+    end
+
     it "logs the error when nobody handles it" do
       events.error(Tether::SlowConsumerError.new("slow"))
 

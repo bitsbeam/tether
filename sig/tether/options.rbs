@@ -57,7 +57,7 @@ module Tether
     def credentials: () -> credential?
     def credentials_file: () -> String?
     def auth: () -> _AuthCallback?
-    def logger: () -> _Logger?
+    def logger: () -> (_Logger | false)?
 
     def reconnect?: () -> bool
     def to_h: () -> settings

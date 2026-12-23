@@ -57,7 +57,7 @@ that names it, not a silently ignored typo. The options you are most likely to n
 | `max_pending:`, `max_pending_bytes:` | `65_536`, `64 MiB` | default per-subscription queue limits |
 | `worker_threads:` | `16` | most threads running subscription blocks at once, shared by every subscription |
 | `drain_timeout:` | `30` | default timeout of `drain` |
-| `logger:` | `nil` | a `Logger` for errors nobody handles; nothing is written without one |
+| `logger:` | `nil` | a `Logger` for errors nobody handles; without one they go to stderr, and `false` discards them |
 
 The full list, with TLS and WebSocket settings, is in [docs/design.md](docs/design.md#61-connecting).
 

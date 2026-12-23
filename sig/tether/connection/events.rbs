@@ -17,7 +17,7 @@ module Tether
         def call: (*untyped args) -> void
       end
 
-      @logger: Options::_Logger?
+      @logger: (Options::_Logger | false)?
       @handlers: Hash[name, Array[Registration]]
       @listeners: Array[Registration]
       @lock: Thread::Mutex
@@ -25,7 +25,7 @@ module Tether
       @last_error: Exception?
       @thread: Thread?
 
-      def initialize: (?logger: Options::_Logger?) -> void
+      def initialize: (?logger: (Options::_Logger | false)?) -> void
       def last_error: () -> Exception?
       def on: (name name) { (*untyped args) -> void } -> Registration
       def listen: () { (Symbol event, untyped detail) -> void } -> Registration
