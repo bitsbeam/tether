@@ -5,6 +5,7 @@ module Tether
       type direction = :readable | :writable
 
       READ_SIZE: Integer
+      OPEN_TIMEOUT: bool
 
       attr_reader uri: URI::Generic
 
@@ -33,6 +34,7 @@ module Tether
       private
 
       def label: () -> String
+      def timeouts: (Deadline deadline) -> Hash[Symbol, Float?]
       def after_backlog: (String data) -> String
       def send_all: (String data, Deadline deadline) -> void
       def negotiate: (OpenSSL::SSL::SSLSocket tls, Deadline deadline) -> void

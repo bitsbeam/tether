@@ -219,7 +219,7 @@ module Tether
 
       def encrypt(deadline)
         settings = @options.tls || Options::TLS_DEFAULTS
-        upgrade_to_tls(TLS.context(settings), settings[:hostname] || @uri.host, deadline)
+        upgrade_to_tls(TLS.context(settings), settings[:hostname] || @uri.hostname, deadline)
       end
 
       def upgrade(deadline)

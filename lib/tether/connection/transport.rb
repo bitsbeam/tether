@@ -15,6 +15,10 @@ module Tether
     class Transport
       READ_SIZE = 64 * 1024
 
+      # Whether one timeout can cover DNS and every address tried. Without it
+      # each stage gets the remaining time of its own.
+      OPEN_TIMEOUT = Socket.method(:tcp).parameters.include?(%i[key open_timeout])
+
       # @return [URI::Generic] the server this transport connects to
       attr_reader :uri
 
@@ -42,7 +46,7 @@ module Tether
       # @return [self] this transport, open
       # @raise [ConnectionError] if the server cannot be reached
       def open(deadline)
-        @socket = Socket.tcp(@uri.host, @uri.port, connect_timeout: deadline.remaining)
+        @socket = Socket.tcp(@uri.hostname, @uri.port, **timeouts(deadline))
         @socket.sync = true
         @socket.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, true)
         @io = @socket
@@ -201,6 +205,11 @@ module Tether
 
       def label
         "#{@uri.host}:#{@uri.port}"
+      end
+
+      def timeouts(deadline)
+        seconds = deadline.remaining
+        OPEN_TIMEOUT ? { open_timeout: seconds } : { resolv_timeout: seconds, connect_timeout: seconds }
       end
 
       def after_backlog(data)

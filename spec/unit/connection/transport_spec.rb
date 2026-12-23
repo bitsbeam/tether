@@ -38,6 +38,27 @@ RSpec.describe Tether::Connection::Transport do
         .to raise_error(Tether::ConnectionError, /could not connect to 127.0.0.1:#{port}/)
     end
 
+    it "connects to an IPv6 address" do
+      local = TCPServer.new("::1", 0)
+      remote = described_class.new(URI.parse("nats://[::1]:#{local.addr[1]}"))
+
+      expect(remote.open(Tether::Deadline.after(2))).not_to be_closed
+    ensure
+      remote&.close
+      local&.close
+    end
+
+    it "gives up by the deadline when the host name takes too long to resolve" do
+      skip "needs a Ruby whose Socket.tcp has open_timeout" unless described_class::OPEN_TIMEOUT
+      stuck = Thread::Queue.new
+      allow(Addrinfo).to receive(:getaddrinfo) { stuck.pop(timeout: 3) || raise(SocketError, "gave up") }
+      slow = described_class.new(URI.parse("nats://localhost:#{port}"))
+      started = Tether::Deadline.now
+
+      expect { slow.open(Tether::Deadline.after(0.1)) }.to raise_error(Tether::ConnectionError)
+      expect(Tether::Deadline.now - started).to be < 1
+    end
+
     it "raises ConnectionError for a host that does not resolve" do
       unknown = described_class.new(URI.parse("nats://host.invalid:4222"))
 

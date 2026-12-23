@@ -190,7 +190,7 @@ module Tether
 
       def discovered_server(uri, from)
         uri.userinfo = from.uri.userinfo if from.uri.userinfo
-        hostname = uri.host.match?(IP_ADDRESS) ? (from.tls_hostname || from.uri.host) : nil
+        hostname = uri.host.match?(IP_ADDRESS) ? (from.tls_hostname || from.uri.hostname) : nil
         Server.new(uri, discovered: true, tls_hostname: hostname)
       end
     end

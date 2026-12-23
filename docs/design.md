@@ -380,8 +380,9 @@ reconnecting.
 `Connection::Handshake` runs on the connecting thread with one deadline, `connect_timeout`,
 covering DNS, TCP connect, TLS and the protocol exchange:
 
-1. Resolve the host and connect with `Socket.tcp`, which tries each address in turn, each with the
-   time that remains.
+1. Resolve the host and connect with `Socket.tcp`. On a Ruby that has `open_timeout:` the time that
+   remains covers name resolution and every address tried; on an older one resolution and connecting
+   each get that much, and resolution obeys it only where the platform can interrupt it.
 2. If `tls: { first: true }`, perform the TLS handshake now.
 3. Read `INFO`. Anything else is a `ProtocolError`.
 4. Decide on TLS: upgrade if the client asked for it or the server requires it. If the client

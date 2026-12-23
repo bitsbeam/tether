@@ -111,7 +111,7 @@ module Tether
       private
 
       def negotiate(server, transport, parser, probe, deadline)
-        hostname = @options.tls&.fetch(:hostname) || server.tls_hostname || server.uri.host
+        hostname = @options.tls&.fetch(:hostname) || server.tls_hostname || server.uri.hostname
         secure(transport, hostname, deadline) if tls_first?(transport)
         read_until(transport, parser, probe, deadline) { probe.info }
         upgrade(server, transport, parser, probe, hostname, deadline)
