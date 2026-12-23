@@ -3,6 +3,7 @@
 RSpec.describe Tether::JetStream do
   include ClientHelper
   include PublishingHelper
+  include ClusterHelper
 
   let(:nc) { connect }
   let(:js) { nc.jetstream }
@@ -416,6 +417,16 @@ RSpec.describe Tether::JetStream do
   end
 
   describe "#publish" do
+    it "stores the message once a new leader is elected when the server leading the stream dies" do
+      replicated = replicated_stream
+      store_replicated(replicated, 1..1)
+
+      cluster.without(leader_of(replicated)) do
+        store_replicated(replicated, 2..2)
+        expect(replicated.info(timeout: 10).state.messages).to eq(2)
+      end
+    end
+
     let(:schedules) do
       require_api_level(js, 2)
       ingest_stream(js, allow_message_schedules: true, allow_message_ttl: true, allow_rollup: true)

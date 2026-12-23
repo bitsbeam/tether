@@ -2,6 +2,7 @@
 
 RSpec.describe Tether::JetStream::Ordered do
   include ConsumerHelper
+  include ClusterHelper
 
   let(:ordered) { stream.ordered_consumer }
 
@@ -149,6 +150,18 @@ RSpec.describe Tether::JetStream::Ordered do
         5.times { context.publish("#{name}.a", "after", timeout: 10, retries: 20) }
 
         expect(stream_sequences(take(received, 5, timeout: 15))).to eq(sequences(5, from: 6))
+      end
+    end
+
+    it "continues without a gap or a repeat when the server holding its consumer dies" do
+      replicated = replicated_stream
+      loop = consume(replicated.ordered_consumer, expires: 2)
+      store_replicated(replicated, 1..5)
+      holder = leader_of(loop.consumer)
+
+      cluster.without(holder) do
+        store_replicated(replicated, 6..10)
+        expect(stream_sequences(take(received, 10, timeout: 15))).to eq(sequences(10))
       end
     end
 

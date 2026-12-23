@@ -16,7 +16,8 @@ class NatsServer
 
   class DockerUnavailable < StandardError; end
 
-  attr_reader :port, :websocket_port
+  attr_reader :port, :websocket_port, :name
+  attr_writer :config
 
   # Yields a running server and removes it afterwards.
   #
@@ -46,8 +47,10 @@ class NatsServer
   # @param files [Hash{String => String}] files to create inside the container, by absolute path
   # @param tls_first [Boolean] whether the server expects the TLS handshake before INFO
   # @param websocket [Boolean] whether to publish container port 8080 for a `websocket {}` listener
-  def initialize(config: nil, files: {}, tls_first: false, websocket: false)
+  # @param network [String, nil] a Docker network to join, where the server is reachable by {#name}
+  def initialize(config: nil, files: {}, tls_first: false, websocket: false, network: nil)
     @config = config
+    @network = network
     @files = files
     @tls_first = tls_first
     @port = free_port
@@ -139,6 +142,7 @@ class NatsServer
   def command
     base = ["docker", "run", "-d", "--name", @name, "-p", "#{@port}:#{CONTAINER_PORT}", "--entrypoint", "sh"]
     base.insert(5, "-p", "#{@websocket_port}:#{WEBSOCKET_PORT}") if @websocket_port
+    base.insert(3, "--network", @network) if @network
     "#{Shellwords.join(base + [IMAGE, "-c", script])} 2>&1"
   end
 

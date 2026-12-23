@@ -23,6 +23,12 @@ RSpec.describe Tether::Connection::Subscription do
   end
 
   describe "#next" do
+    it "lets other fibers run while it waits under a fiber scheduler" do
+      subscription = nc.subscribe(topic)
+
+      expect(turns_during { error_from { subscription.next(timeout: 0.2) } }).to be > 5
+    end
+
     it "returns the messages in the order they arrived" do
       subscription = nc.subscribe(topic)
       publish(3)

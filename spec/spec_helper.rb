@@ -62,6 +62,10 @@ module SharedNatsServer
       end
     end
 
+    def cluster
+      fetch(:cluster) { NatsCluster.new.start }
+    end
+
     def stop
       @servers.each_value { |server| server.stop if server.respond_to?(:stop) }
       @servers.clear
@@ -85,6 +89,9 @@ RSpec.configure do |config|
   config.include ForkHelper
 
   config.after(:suite) { SharedNatsServer.stop }
+
+  # FIBER_SCHEDULER=1 runs every example in a fiber of a scheduled thread.
+  config.around { |example| FiberScheduler.run { example.run } } if ENV["FIBER_SCHEDULER"]
 
   # Enable flags like --only-failures and --next-failure
   config.example_status_persistence_file_path = ".rspec_status"

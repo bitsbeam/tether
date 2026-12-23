@@ -54,6 +54,19 @@ module ClientHelper
     end
   end
 
+  # Counts how often another fiber of the same thread gets to run during the block.
+  def turns_during
+    turns = 0
+    FiberScheduler.run do
+      waiting = true
+      Fiber.schedule { (turns += 1) && Kernel.sleep(0.01) while waiting }
+      yield
+    ensure
+      waiting = false
+    end
+    turns
+  end
+
   # A client whose server refuses the subscription every reply would arrive on.
   def denied_inbox_client
     connect(SharedNatsServer.users.uri, user: "limited", password: "wonderland", inbox_prefix: "denied")

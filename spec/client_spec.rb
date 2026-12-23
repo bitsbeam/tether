@@ -2,6 +2,7 @@
 
 RSpec.describe Tether::Client do
   include ClientHelper
+  include ClusterHelper
 
   let(:nc) { connect }
   let(:denied) { denied_inbox_client }
@@ -254,6 +255,15 @@ RSpec.describe Tether::Client do
   end
 
   describe "#connect" do
+    it "lets other fibers run while it waits for the server under a fiber scheduler" do
+      silent = TCPServer.new("127.0.0.1", 0)
+      client = build("nats://127.0.0.1:#{silent.addr[1]}", connect_timeout: 0.2)
+
+      expect(turns_during { error_from { client.connect } }).to be > 5
+    ensure
+      silent.close
+    end
+
     it "returns the client" do
       client = build
 
@@ -284,6 +294,13 @@ RSpec.describe Tether::Client do
   end
 
   describe "#publish" do
+    it "lets other fibers run while a stalled socket holds it back under a fiber scheduler" do
+      client = connect(fake_server(info: { max_payload: 2 * large }).uri, write_timeout: 0.3, reconnect: false)
+      fake_server.pause
+
+      expect(turns_during { client.publish(topic, "x" * (2 * large)) }).to be > 5
+    end
+
     it "raises when the client was never connected" do
       client = described_class.new(server.uri)
 
@@ -848,6 +865,23 @@ RSpec.describe Tether::Client do
   end
 
   describe "#request" do
+    it "lets other fibers run while it waits for the reply under a fiber scheduler" do
+      nc.subscribe(topic) { nil }
+
+      expect(turns_during { error_from { nc.request(topic, timeout: 0.2) } }).to be > 5
+    end
+
+    it "matches the replies of requests made from many fibers of one thread" do
+      other.subscribe(topic) { |msg| msg.respond("re #{msg.data}") }
+      other.flush
+      replies = {}
+      FiberScheduler.run do
+        50.times { |index| Fiber.schedule { replies[index] = nc.request(topic, index.to_s, timeout: 5).data } }
+      end
+
+      expect(replies).to eq(Array.new(50) { |index| [index, "re #{index}"] }.to_h)
+    end
+
     it "raises PermissionsViolationError at once when the server denies the inbox" do
       started = Tether::Deadline.now
 
@@ -1130,6 +1164,12 @@ RSpec.describe Tether::Client do
   end
 
   describe "#flush" do
+    it "lets other fibers run while it waits for the PONG under a fiber scheduler" do
+      client = connect(fake_server(pongs: 1).uri)
+
+      expect(turns_during { error_from { client.flush(timeout: 0.2) } }).to be > 5
+    end
+
     it "returns the client once the server has processed everything sent before it" do
       received = Thread::Queue.new
       other.subscribe(topic) { |msg| received.push(msg) }
@@ -1716,6 +1756,13 @@ RSpec.describe Tether::Client do
   end
 
   describe "#servers" do
+    it "learns every server of a cluster from the one it connected to" do
+      client = connect(cluster.uris.first)
+
+      expect(eventually { client.servers.size == 3 }).to be(true)
+      expect(client.servers.map(&:url)).to match_array(cluster.uris)
+    end
+
     it "returns the pool without credentials in the URLs" do
       client = build("nats://user:secret@127.0.0.1:4222")
 
@@ -1964,6 +2011,19 @@ RSpec.describe Tether::Client do
   end
 
   describe "#on_reconnect" do
+    it "receives another server of the cluster when its own dies, and subscriptions carry on there" do
+      client = connect(cluster.uris.first, reconnect: ClientHelper::FAST_RECONNECT)
+      received = collect(client, topic)
+      events = record(client, :reconnect)
+      eventually { client.servers.size == 3 }
+
+      cluster.without(client.server_info.name) do
+        expect(events.pop(timeout: 10)).to match([:reconnect, satisfy { |server| server.url != cluster.uris.first }])
+        client.publish(topic, "after")
+        expect(received.pop(timeout: 5)&.data).to eq("after")
+      end
+    end
+
     it "waits before returning to a server that dropped the connection right after accepting it" do
       client = connect(fake_server.uri, reconnect: { wait: 0.5, jitter: 0 })
       events = record(client, :reconnect)

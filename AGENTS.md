@@ -16,6 +16,7 @@ Store and Services. No runtime dependencies. Push consumers are deliberately uns
 
 ```sh
 bundle exec rake                              # specs, rubocop and rbs validate
+bundle exec rake fiber                        # specs again, each in a fiber under a scheduler
 bundle exec rspec spec/client_spec.rb         # one file
 bundle exec rspec spec/client_spec.rb:42      # one example
 bundle exec rubocop                           # lint, must be clean

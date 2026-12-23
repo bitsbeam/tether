@@ -163,8 +163,8 @@ different threads cannot interleave, and no string of one encoding ever meets a 
 **Every wait is a queue pop with a deadline.** Tether blocks only on `Thread::Queue`,
 `Thread::SizedQueue`, `Mutex`, `ConditionVariable#wait` and socket readiness (`IO#wait_readable` for
 the reader, `IO#wait_writable` for the writer). These are the primitives a `Fiber::Scheduler`
-intercepts, so the client is built to work under Falcon and `async` without a special mode (the
-suite does not run under a scheduler yet, section 14). `Timeout.timeout`, `Thread#raise` and
+intercepts, so the client is built to work under Falcon and `async` without a special mode, and
+the suite passes under a scheduler (section 14). `Timeout.timeout`, `Thread#raise` and
 `Thread#kill` are banned from `lib`, and a spec enforces it. A waiter is registered before the
 action that will satisfy it is taken, which removes the lost-wakeup class of bug by construction. No
 tether thread ever joins or waits on itself: an operation that would, such as draining a
@@ -1760,7 +1760,7 @@ a lock held.
 | Per-subscription and connection drain | n/a | yes | connection only | yes |
 | WebSocket transport, with compression | yes | yes | yes, via `websocket` gem, no compression | yes, no gem |
 | Fork safety | n/a | n/a | yes, with hazards | yes |
-| Fiber scheduler compatible | n/a | n/a | not designed for | by construction: only scheduler-aware primitives block; the suite does not run under one yet |
+| Fiber scheduler compatible | n/a | n/a | not designed for | only scheduler-aware primitives block; `rake fiber` runs the suite under a scheduler |
 | Streams: create, update, info, list, purge, delete, message get and delete | yes | yes | no purge, message delete or lists | yes |
 | Direct get; batch and multi-last direct get | yes | single | single | yes |
 | Stream snapshot and restore | yes | no | no | yes |
@@ -1800,9 +1800,13 @@ the suite at a server that is already running. Unit specs, which need no server,
   (`fake_nats_server.rb`, `fake_websocket_server.rb`) say exactly what a spec needs a server to say:
   an `-ERR`, a lame duck `INFO`, advertised cluster URLs, silence. That is how reconnect,
   stale-connection detection and discovery are exercised deterministically.
-- **Not there yet:** specs against a real three-server cluster (failover and leader changes are
-  covered only through the fake server and the status table), and a second run of the suite under
-  a `Fiber::Scheduler`.
+- **Cluster.** `NatsCluster` runs three routed servers with JetStream. Specs kill the server a
+  client is connected to, or the one leading a stream or a consumer, and check that nothing is
+  lost, repeated out of order or left waiting.
+- **Fiber scheduler.** `rake fiber` runs every example in a fiber under `FiberScheduler`, a minimal
+  scheduler in `spec/support`. Dedicated examples in the normal run check that other fibers get
+  their turn while connect, publish, flush, request, `next` and `fetch` wait. The suite does not run
+  under `async` itself.
 - **Regression specs** for every `nats-pure` defect in section 2.1: mixed encodings in one flush,
   CRLF in subjects and headers, a permissions violation that must not drop the connection, a
   handler that raises, a KV watcher on an empty bucket, an abandoned `keys` enumerator.
@@ -1839,9 +1843,6 @@ with each file, not at the end.
 7. **Key/Value**, then **Object Store**, both on the ordered consumer.
 8. **Documentation.** The README, the [migration guide](migrating-from-nats-pure.md), and this
    document brought back in line with the code.
-
-Still open: a run of the suite under a `Fiber::Scheduler`, and specs against a real cluster
-(section 14).
 
 ---
 

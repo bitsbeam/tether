@@ -2,6 +2,7 @@
 
 RSpec.describe Tether::JetStream::Consumer do
   include ConsumerHelper
+  include ClusterHelper
 
   def waiting(consumer, count = 1)
     eventually { consumer.info.waiting_count == count }
@@ -172,6 +173,14 @@ RSpec.describe Tether::JetStream::Consumer do
   end
 
   describe "#step_down" do
+    it "hands the consumer to another server of a cluster" do
+      worker = replicated_stream.create_consumer(durable: "worker")
+      former = leader_of(worker)
+
+      expect(worker.step_down(timeout: 10)).to be(true)
+      expect(leader_of(worker, other_than: former)).to match(/\An[123]\z/)
+    end
+
     it "raises on a server that is not clustered" do
       expect { durable.step_down }.to raise_error(Tether::JetStream::APIError, /clustering support required/)
     end
@@ -198,6 +207,12 @@ RSpec.describe Tether::JetStream::Consumer do
   end
 
   describe "#fetch" do
+    it "lets other fibers run while it waits under a fiber scheduler" do
+      idle = durable
+
+      expect(turns_during { idle.fetch(1, timeout: 0.2) }).to be > 5
+    end
+
     it "raises PermissionsViolationError at once when the server denies the inbox" do
       expect { denied_consumer.fetch(1, timeout: 5) }.to raise_error(Tether::PermissionsViolationError)
     end
@@ -416,6 +431,18 @@ RSpec.describe Tether::JetStream::Consumer do
   end
 
   describe "#consume" do
+    it "delivers everything when the server leading the consumer dies" do
+      replicated = replicated_stream
+      worker = replicated.create_consumer(durable: "worker")
+      consume(worker, expires: 2)
+      store_replicated(replicated, 1..5)
+
+      cluster.without(leader_of(worker)) do
+        store_replicated(replicated, 6..10)
+        expect(data_until("m10", timeout: 20)).to match_array(expected(10))
+      end
+    end
+
     it "ends with PermissionsViolationError when the server denies the inbox" do
       loop = denied_consumer.consume(on_error: ->(error) { errors.push(error) }) { nil }
 

@@ -14,4 +14,9 @@ task :rbs do
   sh "rbs -I sig -r uri -r socket -r openssl -r zlib validate"
 end
 
+desc "Run the specs in fibers of a scheduled thread"
+task :fiber do
+  sh({ "FIBER_SCHEDULER" => "1" }, "bundle exec rspec")
+end
+
 task default: %i[spec rubocop rbs]
